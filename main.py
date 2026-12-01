@@ -32,7 +32,7 @@ from src.sim.analysis import (
 # CONFIGURATION
 # =============================================================================
 SCENARIO = 3                  # 1: Ideal | 2: Disturbances/Noise | 3: Vision Search
-USE_RANDOM = True             # False: fixed arena | True: random seeds
+USE_RANDOM = True            # False: fixed arena | True: random seeds
 N_SEEDS = 5                   # Trials to run if USE_RANDOM is True
 START_SEED = 0                # Starting seed for random scenarios
 SPEED_FACTOR = 3.0            # Swift visual speedup (1.0 = real-time, 2.0 = 2x speed)

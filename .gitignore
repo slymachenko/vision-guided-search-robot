@@ -1,6 +1,7 @@
 
 docs/*.pdf
 results/plots/*.png
+local/
 
 __pycache__/
 
