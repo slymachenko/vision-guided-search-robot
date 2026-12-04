@@ -180,3 +180,54 @@ class ExplorationGrid:
         self.height = new_h
         self.grid = new_grid
         self._update_limits()
+
+    def update_from_scan(self, pose, angles, distances, hits):
+        """Update the memory from one camera scan (pose and angles in the start frame)."""
+        x, y, _ = pose
+        angles = np.asarray(angles, dtype=float)
+        distances = np.asarray(distances, dtype=float)
+        hits = np.asarray(hits, dtype=bool)
+
+        # 1. Grow the grid once so every point of the scan fits (indices stay valid after this)
+        reach = float(np.max(distances)) + self.res
+        self.ensure_bounds(x - reach, x + reach, y - reach, y + reach)
+
+        # 2. Points along every ray, same as in camera.scan
+        distance_steps = np.arange(0.0, float(np.max(distances)), self.res / 2)
+        xs = x + np.outer(np.cos(angles), distance_steps)
+        ys = y + np.outer(np.sin(angles), distance_steps)
+
+        # 3. A point is free if it comes before the end of its ray
+        free = distance_steps[None, :] < distances[:, None]
+
+        # 4. Free points -> cells -> FREE (never overwrite an OCCUPIED cell)
+        cols = np.floor(xs[free] / self.res + 1e-9).astype(int) - self._c0
+        rows = np.floor(ys[free] / self.res + 1e-9).astype(int) - self._r0
+        not_occupied = self.grid[rows, cols] != OCCUPIED
+        self.grid[rows[not_occupied], cols[not_occupied]] = FREE
+
+        # 5. Hit points -> cells -> OCCUPIED
+        hit_x = x + distances[hits] * np.cos(angles[hits])
+        hit_y = y + distances[hits] * np.sin(angles[hits])
+        hit_cols = np.floor(hit_x / self.res + 1e-9).astype(int) - self._c0
+        hit_rows = np.floor(hit_y / self.res + 1e-9).astype(int) - self._r0
+        self.grid[hit_rows, hit_cols] = OCCUPIED
+
+    def mark_free_disk(self, x, y, radius):
+        """Mark as FREE every cell whose centre is within `radius` of (x, y) (never over OCCUPIED)."""
+        # 1. Make sure the whole disk fits in the memory
+        self.ensure_bounds(x - radius, x + radius, y - radius, y + radius)
+
+        # 2. The square of cells that contains the disk
+        c0, r0 = self.world_to_grid(x - radius, y - radius)
+        c1, r1 = self.world_to_grid(x + radius, y + radius)
+        cols, rows = np.meshgrid(np.arange(c0, c1 + 1), np.arange(r0, r1 + 1))
+
+        # 3. Centre of each of those cells, in metres
+        cx = (self._c0 + cols + 0.5) * self.res
+        cy = (self._r0 + rows + 0.5) * self.res
+
+        # 4. Keep only the cells inside the disk, and write FREE (not over OCCUPIED)
+        inside = np.hypot(cx - x, cy - y) <= radius
+        window = self.grid[r0:r1 + 1, c0:c1 + 1]
+        window[inside & (window != OCCUPIED)] = FREE

@@ -7,6 +7,8 @@ import os
 import matplotlib.pyplot as plt
 from matplotlib.patches import Circle, Polygon
 import numpy as np
+from matplotlib.colors import ListedColormap
+from matplotlib.transforms import Affine2D
 
 
 def draw_arena_2d(
@@ -216,3 +218,62 @@ def plot_metrics_comparison(
     fig.savefig(save_path, dpi=200, bbox_inches="tight")
     plt.close(fig)
     print(f"Saved metrics summary plot: {save_path}")
+
+
+def plot_scenario3_2d(batch_results, save_path="outputs/figures/scenario3_maps.png"):
+    """
+    Save one panel per arena: explored memory (grey unknown, white free, black occupied),
+    real obstacles, robot path (green exploring, blue after the target was seen), start and target.
+    """
+    os.makedirs(os.path.dirname(save_path), exist_ok=True)
+    n = len(batch_results)
+    cols = min(3, n)
+    rows = int(np.ceil(n / cols))
+    fig, axes = plt.subplots(rows, cols, figsize=(4.5 * cols, 4.5 * rows))
+    axes = np.atleast_1d(axes).ravel()
+
+    for idx, item in enumerate(batch_results):
+        ax = axes[idx]
+        res = item["result"]
+        q0 = np.asarray(item["q_start"], dtype=float)
+        memory = res["memory"]
+
+        # 1. Memory as an image, placed in the start frame and rotated/translated into the arena frame
+        cmap = ListedColormap(["0.75", "white", "black"])          # UNKNOWN, FREE, OCCUPIED
+        to_arena = Affine2D().rotate(q0[2]).translate(q0[0], q0[1]) + ax.transData
+        ax.imshow(memory.grid, origin="lower", cmap=cmap, vmin=0, vmax=2, interpolation="nearest",
+                  extent=(memory.x_min, memory.x_max, memory.y_min, memory.y_max),
+                  transform=to_arena, zorder=0)
+
+        # 2. Real obstacles, start and target on top
+        draw_arena_2d(ax, item["obstacles"], item["objective"], q0)
+
+        # 3. Robot path: green while exploring, blue after detection
+        q = res["q_hist"]
+        if res["time_detected"] is not None:
+            k = int(round(res["time_detected"] / item["dt"]))
+        else:
+            k = len(q)
+        ax.plot(q[:k + 1, 0], q[:k + 1, 1], color="tab:green", lw=1.6, label="Exploring", zorder=4)
+        if k < len(q):
+            ax.plot(q[k:, 0], q[k:, 1], color="tab:blue", lw=1.6, label="Approaching", zorder=4)
+            ax.plot(q[k, 0], q[k, 1], "o", color="tab:blue", markersize=6, zorder=6, label="Target seen")
+
+        status = "OK" if res["reached"] else res["outcome"].upper()
+        seen = f"{res['time_detected']:.1f}s" if res["time_detected"] is not None else "never"
+        ax.set_title(
+            f"[{item['label']}] {status} | seen {seen} | total {res['time']:.1f}s | coll {res['collisions']}",
+            fontsize=8.5,
+        )
+        ax.set_aspect("equal")
+        ax.set_xlim(-0.05, 2.05)
+        ax.set_ylim(-0.05, 2.05)
+        ax.legend(fontsize=7, loc="lower right")
+
+    for ax in axes[n:]:
+        ax.axis("off")
+
+    fig.tight_layout()
+    fig.savefig(save_path, dpi=150)
+    plt.close(fig)
+    print(f"Saved: {save_path}")
