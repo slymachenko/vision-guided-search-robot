@@ -18,9 +18,14 @@ from visero.env.swift_env import (
 from visero.control.planner import plan_path
 from visero.control.open_loop import plan_open_loop
 from visero.sim.simulation import run_dual_sim, run_scenario3_sim
-from visero.sim.analysis import plot_trajectories_2d, plot_metrics_comparison, plot_scenario3_2d
+from visero.sim.analysis import (
+    plot_trajectories_2d,
+    plot_metrics_comparison,
+    plot_scenario3_2d,
+)
 
 from pathlib import Path
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Simulation Pipeline CLI")
@@ -61,13 +66,14 @@ def parse_args() -> argparse.Namespace:
     )
     return parser.parse_args()
 
+
 def run_scenario3(args):
     print("RUNNING SCENARIO 3: SEARCH WITH LIMITED PERCEPTION (virtual camera)")
 
     swift_state = init_swift()
     env = swift_state["env"]
     robot_vis = create_robot_marker(env, color=(0.2, 0.5, 0.9, 1.0))
-    k_v_err, k_w_err = 0.95, 1.05          # same actuation errors as scenario 2
+    k_v_err, k_w_err = 0.95, 1.05  # same actuation errors as scenario 2
 
     try:
         if not args.is_random:
@@ -86,17 +92,31 @@ def run_scenario3(args):
             update_robot_pose(robot_vis, q_start)
 
             res = run_scenario3_sim(
-                q_start, obstacles, objective,
-                k_v_err=k_v_err, k_w_err=k_w_err,
+                q_start,
+                obstacles,
+                objective,
+                k_v_err=k_v_err,
+                k_w_err=k_w_err,
                 speed_factor=args.speed_factor,
-                swift_state=swift_state, robot_vis=robot_vis,
+                swift_state=swift_state,
+                robot_vis=robot_vis,
             )
-            batch_results.append({
-                "label": label, "q_start": q_start, "obstacles": obstacles,
-                "objective": objective, "result": res, "dt": 0.05,
-            })
+            batch_results.append(
+                {
+                    "label": label,
+                    "q_start": q_start,
+                    "obstacles": obstacles,
+                    "objective": objective,
+                    "result": res,
+                    "dt": 0.05,
+                }
+            )
 
-            seen = f"{res['time_detected']:.2f}s" if res["time_detected"] is not None else "never"
+            seen = (
+                f"{res['time_detected']:.2f}s"
+                if res["time_detected"] is not None
+                else "never"
+            )
             print(
                 f"  Outcome: {res['outcome']} | Reached: {res['reached']} | Target seen: {seen} | "
                 f"Time: {res['time']:.2f}s | Path: {res['path_length']:.2f}m | "
@@ -112,6 +132,7 @@ def run_scenario3(args):
         print("\nSimulation stopped by user.")
     finally:
         close_swift_env(swift_state)
+
 
 def main():
     args = parse_args()
@@ -135,7 +156,7 @@ def main():
         # Realistic uncertainties: actuation errors, start offset, sensor noise
         # - Open loop suffers wheel drift/miscalibration
         # - Closed loop has same physical imperfections
-        k_v_err_ol, k_w_err_ol = k_v_err_cl, k_w_err_cl =(
+        k_v_err_ol, k_w_err_ol = k_v_err_cl, k_w_err_cl = (
             0.95,
             1.05,
         )
@@ -151,14 +172,14 @@ def main():
         scenarios = []
         if not args.is_random:
             q_start, obstacles, objective = get_fixed_scenario()
-            scenarios.append(("fixed", q_start, obstacles, objective))
+            scenarios.append(("fixed", 0, q_start, obstacles, objective))
         else:
             for s in range(args.n_seeds):
                 q_start, obstacles, objective = generate_random_scenario(seed=s)
-                scenarios.append((f"seed_{s}", q_start, obstacles, objective))
+                scenarios.append((f"seed_{s}", s, q_start, obstacles, objective))
 
         batch_results = []
-        for label, q_start, obstacles, objective in scenarios:
+        for label, seed, q_start, obstacles, objective in scenarios:
             print(f"\n--- Loading {label} ---")
             load_scenario_in_swift(swift_state, obstacles, objective)
 
@@ -188,6 +209,7 @@ def main():
                 swift_state=swift_state,
                 robot_ol_vis=robot_ol_vis,
                 robot_cl_vis=robot_cl_vis,
+                rng=np.random.default_rng(seed),
             )
 
             res_ol = results["open_loop"]
@@ -220,7 +242,9 @@ def main():
             time.sleep(args.pause_between)
 
         # Batch analysis and plots
-        prefix = f"scenario_{args.scenario}_" + ("random_batch" if args.is_random else "fixed")
+        prefix = f"scenario_{args.scenario}_" + (
+            "random_batch" if args.is_random else "fixed"
+        )
         plot_trajectories_2d(
             batch_results, save_path=f"outputs/figures/{prefix}_trajectories.png"
         )

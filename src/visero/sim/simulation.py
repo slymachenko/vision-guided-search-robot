@@ -12,6 +12,7 @@ from visero.control.open_loop import actuate
 from visero.env.arena import check_collision, ROBOT_RADIUS, ROBOT_SIZE
 from visero.env.swift_env import update_robot_pose
 
+
 def run_dual_sim(
     q_start: np.ndarray,
     commands_ol: list[tuple[float, float, int]],
@@ -30,11 +31,15 @@ def run_dual_sim(
     swift_state: dict | None = None,
     robot_ol_vis: sg.Cuboid | None = None,
     robot_cl_vis: sg.Cuboid | None = None,
+    rng: np.random.Generator | None = None,
 ) -> dict:
     """
     Simulate both Open-Loop (orange) and Closed-Loop (blue) robots simultaneously
     in the same Swift environment.
     """
+    if rng is None:
+        rng = np.random.default_rng()
+
     # 1. Initialize kinematics for both robots
     real_start = q_start if q_start_real is None else q_start_real
 
@@ -92,7 +97,7 @@ def run_dual_sim(
         if not cl_done:
             q_measured = robot_cl.q.copy()
             if noise_pos_std > 0.0:
-                q_measured[:2] += np.random.normal(0.0, noise_pos_std, size=2)
+                q_measured[:2] += rng.normal(0.0, noise_pos_std, size=2)
 
             dist_cl = float(np.linalg.norm(target_xy - q_measured[:2]))
             if dist_cl <= stop_distance:
@@ -190,21 +195,33 @@ def run_dual_sim(
         },
     }
 
+
 from visero.perception.camera import VirtualCamera
 from visero.env.exploration_grid import ExplorationGrid
 from visero.control.exploration import (
-    safe_mask, bfs_to_frontier, nearby_obstacles, objective_done,
-    StuckDetector, pose_to_start, point_to_start,
+    safe_mask,
+    bfs_to_frontier,
+    nearby_obstacles,
+    objective_done,
+    StuckDetector,
+    pose_to_start,
+    point_to_start,
 )
 
+
 def run_scenario3_sim(
-    q_start, obstacles, objective,
-    dt=0.05, max_steps=4000,
-    k_v_err=1.0, k_w_err=1.0,
+    q_start,
+    obstacles,
+    objective,
+    dt=0.05,
+    max_steps=4000,
+    k_v_err=1.0,
+    k_w_err=1.0,
     stop_distance=0.09,
     recovery_timeout_s=3.0,
     speed_factor=1.0,
-    swift_state=None, robot_vis=None,
+    swift_state=None,
+    robot_vis=None,
 ):
     """
     Scenario 3: search with limited perception (virtual camera + exploration memory).
@@ -216,19 +233,19 @@ def run_scenario3_sim(
     # --- setup ---
     robot = rtb.Unicycle(dt=dt)
     robot.init(list(q_start))
-    q0 = np.array(q_start, dtype=float)                 # start pose = origin of the memory
+    q0 = np.array(q_start, dtype=float)  # start pose = origin of the memory
 
     camera = VirtualCamera(obstacles, objective["center"][:2])
     memory = ExplorationGrid()
     stuck = StuckDetector(dt)
 
-    target_xy = None          # target position (start frame), once seen
+    target_xy = None  # target position (start frame), once seen
     step_detected = None
-    goal = None               # current frontier objective (start frame, metres)
-    banned = []               # banned objectives (start frame, metres)
-    retried = False           # already cleared the bans once?
-    recovery_steps = 0        # consecutive steps spent in recovery
-    outcome = "max_steps"     # "reached" / "not_found" / "max_steps"
+    goal = None  # current frontier objective (start frame, metres)
+    banned = []  # banned objectives (start frame, metres)
+    retried = False  # already cleared the bans once?
+    recovery_steps = 0  # consecutive steps spent in recovery
+    outcome = "max_steps"  # "reached" / "not_found" / "max_steps"
 
     q_hist = [robot.q.copy()]
     v_hist, w_hist = [], []
@@ -241,16 +258,18 @@ def run_scenario3_sim(
 
     for step in range(max_steps):
         # --- 1. sense ---
-        pose = pose_to_start(robot.q, q0)               # robot pose in the start frame
+        pose = pose_to_start(robot.q, q0)  # robot pose in the start frame
         memory.mark_free_disk(pose[0], pose[1], ROBOT_RADIUS)
 
-        angles, distances, hits = camera.scan(robot.q)  # camera works in the arena frame
+        angles, distances, hits = camera.scan(
+            robot.q
+        )  # camera works in the arena frame
         memory.update_from_scan(pose, angles - q0[2], distances, hits)
 
         if target_xy is None:
             seen = camera.see_target(robot.q)
             if seen is not None:
-                target_xy = point_to_start(seen, q0)    # remember it, in the start frame
+                target_xy = point_to_start(seen, q0)  # remember it, in the start frame
                 step_detected = step
 
         # --- 2. decide ---
@@ -292,7 +311,7 @@ def run_scenario3_sim(
                 if goal is None:
                     path = bfs_to_frontier(memory, safe, pose[:2], banned)
                     if path is None and not retried:
-                        banned = []                     # last attempt: forget the bans
+                        banned = []  # last attempt: forget the bans
                         retried = True
                         path = bfs_to_frontier(memory, safe, pose[:2], banned)
                     if path is None:
@@ -324,8 +343,16 @@ def run_scenario3_sim(
         # --- 4. Swift visualization (optional) ---
         if env is not None:
             if step % 6 == 0:
-                color = (0.2, 0.5, 0.9, 0.6) if target_xy is not None else (0.1, 0.8, 0.3, 0.5)
-                crumb = sg.Sphere(radius=0.007, pose=sm.SE3(robot.q[0], robot.q[1], 0.007), color=color)
+                color = (
+                    (0.2, 0.5, 0.9, 0.6)
+                    if target_xy is not None
+                    else (0.1, 0.8, 0.3, 0.5)
+                )
+                crumb = sg.Sphere(
+                    radius=0.007,
+                    pose=sm.SE3(robot.q[0], robot.q[1], 0.007),
+                    color=color,
+                )
                 swift_state["dynamic_handles"].append(env.add(crumb))
             if step % render_stride == 0:
                 if robot_vis is not None:
@@ -350,11 +377,13 @@ def run_scenario3_sim(
         "time_detected": step_detected * dt if step_detected is not None else None,
         "collisions": collisions,
         "time": len(v_hist) * dt,
-        "path_length": float(np.sum(np.linalg.norm(np.diff(q_arr[:, :2], axis=0), axis=1))),
+        "path_length": float(
+            np.sum(np.linalg.norm(np.diff(q_arr[:, :2], axis=0), axis=1))
+        ),
         "final_distance": final_dist,
         "n_bans": len(banned),
         "q_hist": q_arr,
         "v_hist": np.array(v_hist),
         "w_hist": np.array(w_hist),
         "memory": memory,
-    }        
+    }
