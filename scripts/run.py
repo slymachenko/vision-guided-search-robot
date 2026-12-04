@@ -1,10 +1,18 @@
 """
 Main entry point for robot simulation.
-Executes Open-Loop (orange) and Closed-Loop (blue) side-by-side in Swift.
+
+Scenarios 1 and 2 run Open-Loop (orange) and Closed-Loop (blue) side-by-side in Swift;
+scenario 3 runs the search with limited perception (virtual camera).
+
+Usage:
+    python scripts/run.py -s 2 -n 10 --speed-factor 5.0     # 10 random arenas
+    python scripts/run.py -s 1 --fixed -p 1.0               # the fixed arena
 """
 
 import argparse
 import time
+from pathlib import Path
+
 import numpy as np
 
 from visero.env.arena import get_fixed_scenario, generate_random_scenario
@@ -24,45 +32,73 @@ from visero.sim.analysis import (
     plot_scenario3_2d,
 )
 
-from pathlib import Path
+
+def _positive_int(text: str) -> int:
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be >= 1, got {value}")
+    return value
+
+
+def _positive_float(text: str) -> float:
+    value = float(text)
+    if value <= 0.0:
+        raise argparse.ArgumentTypeError(f"must be > 0, got {value}")
+    return value
+
+
+def _non_negative_float(text: str) -> float:
+    value = float(text)
+    if value < 0.0:
+        raise argparse.ArgumentTypeError(f"must be >= 0, got {value}")
+    return value
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Simulation Pipeline CLI")
+    parser = argparse.ArgumentParser(
+        description="Run the robot simulation in Swift and save the analysis figures.",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
     parser.add_argument(
         "-s",
         "--scenario",
         type=int,
+        choices=(1, 2, 3),
         required=True,
-        help="Define simulation scenario (1: ideal; 2: noisy)",
+        help="Simulation scenario: 1 = ideal, 2 = noisy (actuation errors, start offset, "
+        "sensor noise), 3 = search with limited perception (virtual camera)",
     )
     parser.add_argument(
-        "-r",
-        "--random",
-        dest="is_random",
-        type=bool,
-        default=True,
-        help="Use random seed or fixed arena. Default: true",
+        "--fixed",
+        action="store_true",
+        help="Run only the fixed arena instead of random arenas",
     )
     parser.add_argument(
         "-n",
         "--n-seeds",
-        type=int,
+        type=_positive_int,
         default=5,
-        help="Number of seeds to process if (-r|--random) flag is set. Default: 5",
+        help="Number of random arenas (seeds 0..N-1); ignored with --fixed",
     )
     parser.add_argument(
         "--speed-factor",
-        type=float,
+        type=_positive_float,
         default=3.0,
-        help="Swift visual speedup (1.0 = real-time). Default: 3.0",
+        help="Swift playback speed-up (1.0 = real time)",
     )
     parser.add_argument(
         "-p",
         "--pause-between",
-        type=float,
+        type=_non_negative_float,
         default=2.0,
-        help="frequency in seconds/time to observe final pose between worlds. Default: 2.0",
+        help="Pause in seconds after each arena, to observe the final pose",
+    )
+    parser.add_argument(
+        "-o",
+        "--out",
+        type=Path,
+        default=Path("outputs/figures"),
+        help="Directory where the figures are saved",
     )
     return parser.parse_args()
 
@@ -76,7 +112,7 @@ def run_scenario3(args):
     k_v_err, k_w_err = 0.95, 1.05  # same actuation errors as scenario 2
 
     try:
-        if not args.is_random:
+        if args.fixed:
             q_start, obstacles, objective = get_fixed_scenario()
             scenarios = [("fixed", q_start, obstacles, objective)]
         else:
@@ -125,8 +161,8 @@ def run_scenario3(args):
             )
             time.sleep(args.pause_between)
 
-        prefix = "scenario_3_" + ("random_batch" if args.is_random else "fixed")
-        plot_scenario3_2d(batch_results, save_path=f"outputs/figures/{prefix}_maps.png")
+        prefix = "scenario_3_" + ("fixed" if args.fixed else "random_batch")
+        plot_scenario3_2d(batch_results, save_path=str(args.out / f"{prefix}_maps.png"))
 
     except KeyboardInterrupt:
         print("\nSimulation stopped by user.")
@@ -136,6 +172,12 @@ def run_scenario3(args):
 
 def main():
     args = parse_args()
+
+    # Scenario 3 has its own pipeline and starts its own Swift instance
+    if args.scenario == 3:
+        run_scenario3(args)
+        return
+
     print(f"RUNNING SCENARIO {args.scenario}: DUAL ROBOT (Open-Loop vs Closed-Loop)")
 
     swift_state = init_swift()
@@ -164,13 +206,12 @@ def main():
             [0.03, -0.02, np.deg2rad(4.0)]
         )  # 3cm x, -2cm y, 4 deg yaw offset
         noise_std = 0.003  # 3 mm sensor measurement noise
-    if args.scenario == 3:
-        run_scenario3(args)
-        return
 
     try:
+        # Each world carries a seed: it generates the random arena and also seeds the
+        # measurement-noise generator, so every run is reproducible.
         scenarios = []
-        if not args.is_random:
+        if args.fixed:
             q_start, obstacles, objective = get_fixed_scenario()
             scenarios.append(("fixed", 0, q_start, obstacles, objective))
         else:
@@ -243,13 +284,13 @@ def main():
 
         # Batch analysis and plots
         prefix = f"scenario_{args.scenario}_" + (
-            "random_batch" if args.is_random else "fixed"
+            "fixed" if args.fixed else "random_batch"
         )
         plot_trajectories_2d(
-            batch_results, save_path=f"outputs/figures/{prefix}_trajectories.png"
+            batch_results, save_path=str(args.out / f"{prefix}_trajectories.png")
         )
         plot_metrics_comparison(
-            batch_results, dt=0.05, save_path=f"outputs/figures/{prefix}_metrics.png"
+            batch_results, dt=0.05, save_path=str(args.out / f"{prefix}_metrics.png")
         )
 
     except KeyboardInterrupt:
