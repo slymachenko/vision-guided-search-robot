@@ -4,7 +4,8 @@ Path planning module: 2D Occupancy Grid, A* search and Line-of-Sight waypoint pr
 
 import heapq
 import numpy as np
-from visero.env.arena import ROBOT_RADIUS, dist_point_to_obstacle
+from visero.config import ARENA_BOUNDS, GRID_RES, INFLATION_MARGIN, ROBOT_RADIUS
+from visero.env.arena import dist_point_to_obstacle
 
 
 class OccupancyGrid:
@@ -12,9 +13,9 @@ class OccupancyGrid:
 
     def __init__(
         self,
-        bounds: tuple[float, float, float, float] = (0.0, 2.0, 0.0, 2.0),
-        resolution: float = 0.025,
-        inflation_radius: float = ROBOT_RADIUS + 0.02,
+        bounds: tuple[float, float, float, float] = ARENA_BOUNDS,
+        resolution: float = GRID_RES,
+        inflation_radius: float = ROBOT_RADIUS + INFLATION_MARGIN,
     ):
         self.x_min, self.x_max, self.y_min, self.y_max = bounds
         self.res = resolution

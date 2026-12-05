@@ -1,16 +1,23 @@
-import numpy as np
-from visero.env.arena import ROBOT_RADIUS
-from visero.control.open_loop import wrap
-from visero.env.exploration_grid import FREE, OCCUPIED, UNKNOWN
+"""
+Frontier exploration helpers for the search scenario: safe-cell mask, BFS to the nearest frontier, nearby obstacles for the APF controller and stuck detection.
+"""
+
 from collections import deque
+
+import numpy as np
+
+from visero.config import INFLATION_MARGIN, ROBOT_RADIUS
+from visero.env.exploration_grid import FREE, OCCUPIED, UNKNOWN
+from visero.utils.geometry import wrap
 
 # 8-connected moves (dcol, drow): 4 straight + 4 diagonal
 BFS_MOVES = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)]
 
-def safe_mask(grid, inflation_radius=ROBOT_RADIUS + 0.02):
+
+def safe_mask(grid, inflation_radius=ROBOT_RADIUS + INFLATION_MARGIN):
     occupied = grid.grid == OCCUPIED
     free = grid.grid == FREE
-    r = int(np.ceil(inflation_radius / grid.res)) #inflation in cells
+    r = int(np.ceil(inflation_radius / grid.res))  # inflation in cells
 
     h, w = occupied.shape
     padded = np.pad(occupied, r)
@@ -32,31 +39,31 @@ def bfs_to_frontier(grid, safe, start_xy, banned=()):
     start = grid.world_to_grid(*start_xy)
 
     queue = deque([start])
-    parent = {start: None} 
+    parent = {start: None}
 
-    #LOOP
+    # LOOP
     found = None
     while queue:
-        c,r = queue.popleft()
-        if (c,r) in frontier_cells:
-            found = (c,r)
+        c, r = queue.popleft()
+        if (c, r) in frontier_cells:
+            found = (c, r)
             break
         for dc, dr in BFS_MOVES:
-            nc,nr = c + dc, r + dr
-            if not(0 <= nc < grid.width and 0 <= nr < grid.height):
-                continue #out of bound
+            nc, nr = c + dc, r + dr
+            if not (0 <= nc < grid.width and 0 <= nr < grid.height):
+                continue  # out of bound
             if (nc, nr) in parent or not safe[nr, nc]:
-                continue #already tried or unsafe
+                continue  # already tried or unsafe
             if dc != 0 and dr != 0 and not (safe[r, nc] and safe[nr, c]):
-                continue #dangerous diagonal(obstacle cut)
+                continue  # dangerous diagonal(obstacle cut)
             parent[(nc, nr)] = (c, r)
             queue.append((nc, nr))
 
-    #if nothing found
+    # if nothing found
     if found is None:
         return None
 
-    #path
+    # path
     cells = []
     cell = found
     while cell is not None:
@@ -64,24 +71,25 @@ def bfs_to_frontier(grid, safe, start_xy, banned=()):
         cell = parent[cell]
     cells.reverse()
 
-    #returns in meters
+    # returns in meters
     return [tuple(start_xy)] + [grid.grid_to_world(c, r) for c, r in cells[1:]]
+
 
 def nearby_obstacles(grid, xy, max_dist=0.15):
     """Return the closest occupied cell in each quadrant as a cylinder, used to compute APF reusing the code from previous scenarios"""
-    pts = grid.get_occupied_positions()              # (N, 2) all occupied cells, in metres
+    pts = grid.get_occupied_positions()  # (N, 2) all occupied cells, in metres
     if len(pts) == 0:
         return []
 
-    #compute every distance
+    # compute every distance
     d = pts - np.asarray(xy[:2], dtype=float)
     dist = np.hypot(d[:, 0], d[:, 1])
 
-    #keeping only the close
+    # keeping only the close
     near = dist <= max_dist
     pts, d, dist = pts[near], d[near], dist[near]
 
-    #getting quadrants
+    # getting quadrants
     quadrant = (d[:, 0] >= 0).astype(int) + 2 * (d[:, 1] >= 0).astype(int)
 
     obstacles = []
@@ -89,13 +97,21 @@ def nearby_obstacles(grid, xy, max_dist=0.15):
         points_in_quadrant = np.nonzero(quadrant == q)[0]
         if len(points_in_quadrant) == 0:
             continue
-        closest_point = points_in_quadrant[np.argmin(dist[points_in_quadrant])] # the closest of them
-        obstacles.append({
-            "type": "cylinder",
-            "kind": "obstacle",
-            "radius": grid.res / 2,
-            "center": (float(pts[closest_point, 0]), float(pts[closest_point, 1]), 0.0),
-        })
+        closest_point = points_in_quadrant[
+            np.argmin(dist[points_in_quadrant])
+        ]  # the closest of them
+        obstacles.append(
+            {
+                "type": "cylinder",
+                "kind": "obstacle",
+                "radius": grid.res / 2,
+                "center": (
+                    float(pts[closest_point, 0]),
+                    float(pts[closest_point, 1]),
+                    0.0,
+                ),
+            }
+        )
     return obstacles
 
 
@@ -114,18 +130,6 @@ def objective_done(grid, safe, objective_xy):
 
     return True
 
-def point_to_start(p, q0):
-    """Arena-frame point (x, y) -> start-frame point."""
-    x0, y0, th0 = q0
-    dx, dy = p[0] - x0, p[1] - y0
-    c, s = np.cos(th0), np.sin(th0)
-    return np.array([c * dx + s * dy, -s * dx + c * dy])
-
-
-def pose_to_start(q, q0):
-    """Arena-frame pose (x, y, theta) -> start-frame pose."""
-    x, y = point_to_start(q[:2], q0)
-    return np.array([x, y, wrap(q[2] - q0[2])])
 
 class StuckDetector:
     """Says when the robot made no progress (moved or turned) over the last `window_s` seconds."""
@@ -144,9 +148,9 @@ class StuckDetector:
         """Add the current pose; return True if the robot is stuck."""
         self.history.append(np.array(pose[:3], dtype=float))
         if len(self.history) < self.history.maxlen:
-            return False # not enough history yet
+            return False  # not enough history yet
 
         old, now = self.history[0], self.history[-1]
         moved = np.hypot(now[0] - old[0], now[1] - old[1])
-        turned = abs(wrap(now[2] - old[2])) # NET rotation, not the total
+        turned = abs(wrap(now[2] - old[2]))  # NET rotation, not the total
         return moved < self.min_move and turned < self.min_turn

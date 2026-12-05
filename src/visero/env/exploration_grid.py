@@ -10,11 +10,11 @@ Coordinates:
 - Indexing is grid[row, col] with row <-> y, col <-> x; methods take (col, row).
 """
 
-from __future__ import annotations
-
 from enum import IntEnum
 
 import numpy as np
+
+from visero.config import GRID_RES
 
 
 class CellState(IntEnum):
@@ -33,11 +33,18 @@ OCCUPIED = CellState.OCCUPIED
 class ExplorationGrid:
     """Dynamically-expanding 2D grid of UNKNOWN / FREE / OCCUPIED cells."""
 
-    def __init__(self, resolution: float = 0.025, initial_margin: float = 1.25, grow_pad: float = 0.5):
+    def __init__(
+        self,
+        resolution: float = GRID_RES,
+        initial_margin: float = 1.25,
+        grow_pad: float = 0.5,
+    ):
         if resolution <= 0 or initial_margin < 0 or grow_pad < 0:
             raise ValueError("resolution must be positive, margins non-negative.")
         self.res = float(resolution)
-        self.initial_margin = float(initial_margin)  # extent created around the first point [m]
+        self.initial_margin = float(
+            initial_margin
+        )  # extent created around the first point [m]
         self.grow_pad = float(grow_pad)  # extra space added on each growth [m]
         self.reset()
 
@@ -100,7 +107,7 @@ class ExplorationGrid:
         unknown_mask = self.grid == CellState.UNKNOWN
 
         has_unknown_neighbor = np.zeros_like(free_mask, dtype=bool)
-        has_unknown_neighbor[1:, :] |= unknown_mask[:-1, :] #or with shifted matrix
+        has_unknown_neighbor[1:, :] |= unknown_mask[:-1, :]  # or with shifted matrix
         has_unknown_neighbor[:-1, :] |= unknown_mask[1:, :]
         has_unknown_neighbor[:, 1:] |= unknown_mask[:, :-1]
         has_unknown_neighbor[:, :-1] |= unknown_mask[:, 1:]
@@ -136,7 +143,9 @@ class ExplorationGrid:
         col, row = self.world_to_grid(x, y)
         self.grid[row, col] = CellState.OCCUPIED
 
-    def ensure_bounds(self, min_x: float, max_x: float, min_y: float, max_y: float) -> None:
+    def ensure_bounds(
+        self, min_x: float, max_x: float, min_y: float, max_y: float
+    ) -> None:
         """
         Make sure the rectangle [min_x, max_x] x [min_y, max_y] is inside the grid.
         Useful to grow once before writing many cells (e.g. a whole camera scan).
@@ -151,7 +160,9 @@ class ExplorationGrid:
             self._c0, self._r0 = c_lo - m, r_lo - m
             self.width = c_hi - c_lo + 1 + 2 * m
             self.height = r_hi - r_lo + 1 + 2 * m
-            self.grid = np.full((self.height, self.width), CellState.UNKNOWN, dtype=np.uint8)
+            self.grid = np.full(
+                (self.height, self.width), CellState.UNKNOWN, dtype=np.uint8
+            )
             self._update_limits()
             return
 
@@ -166,13 +177,23 @@ class ExplorationGrid:
         p = int(np.ceil(self.grow_pad / self.res))
         add_left = (self._c0 - c_lo + p) if c_lo < self._c0 else 0
         add_bottom = (self._r0 - r_lo + p) if r_lo < self._r0 else 0
-        add_right = (c_hi - (self._c0 + self.width - 1) + p) if c_hi >= self._c0 + self.width else 0
-        add_top = (r_hi - (self._r0 + self.height - 1) + p) if r_hi >= self._r0 + self.height else 0
+        add_right = (
+            (c_hi - (self._c0 + self.width - 1) + p)
+            if c_hi >= self._c0 + self.width
+            else 0
+        )
+        add_top = (
+            (r_hi - (self._r0 + self.height - 1) + p)
+            if r_hi >= self._r0 + self.height
+            else 0
+        )
 
         new_w = self.width + add_left + add_right
         new_h = self.height + add_bottom + add_top
         new_grid = np.full((new_h, new_w), CellState.UNKNOWN, dtype=np.uint8)
-        new_grid[add_bottom : add_bottom + self.height, add_left : add_left + self.width] = self.grid
+        new_grid[
+            add_bottom : add_bottom + self.height, add_left : add_left + self.width
+        ] = self.grid
 
         self._c0 -= add_left
         self._r0 -= add_bottom
@@ -229,5 +250,5 @@ class ExplorationGrid:
 
         # 4. Keep only the cells inside the disk, and write FREE (not over OCCUPIED)
         inside = np.hypot(cx - x, cy - y) <= radius
-        window = self.grid[r0:r1 + 1, c0:c1 + 1]
+        window = self.grid[r0 : r1 + 1, c0 : c1 + 1]
         window[inside & (window != OCCUPIED)] = FREE

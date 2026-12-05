@@ -15,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
+from visero.config import DT, SCENARIOS
 from visero.env.arena import get_fixed_scenario, generate_random_scenario
 from visero.env.swift_env import (
     init_swift,
@@ -109,7 +110,7 @@ def run_scenario3(args):
     swift_state = init_swift()
     env = swift_state["env"]
     robot_vis = create_robot_marker(env, color=(0.2, 0.5, 0.9, 1.0))
-    k_v_err, k_w_err = 0.95, 1.05  # same actuation errors as scenario 2
+    cfg = SCENARIOS[3]
 
     try:
         if args.fixed:
@@ -131,8 +132,8 @@ def run_scenario3(args):
                 q_start,
                 obstacles,
                 objective,
-                k_v_err=k_v_err,
-                k_w_err=k_w_err,
+                k_v_err=cfg.k_v_err,
+                k_w_err=cfg.k_w_err,
                 speed_factor=args.speed_factor,
                 swift_state=swift_state,
                 robot_vis=robot_vis,
@@ -144,7 +145,7 @@ def run_scenario3(args):
                     "obstacles": obstacles,
                     "objective": objective,
                     "result": res,
-                    "dt": 0.05,
+                    "dt": DT,
                 }
             )
 
@@ -187,25 +188,9 @@ def main():
     robot_ol_vis = create_robot_marker(env, color=(1.0, 0.5, 0.0, 1.0))
     robot_cl_vis = create_robot_marker(env, color=(0.2, 0.5, 0.9, 1.0))
 
-    # Parameter configuration based on SCENARIO
-    if args.scenario == 1:
-        # Ideal conditions: perfect actuation, no offset
-        k_v_err_ol, k_w_err_ol = 1.0, 1.0
-        k_v_err_cl, k_w_err_cl = 1.0, 1.0
-        initial_offset = np.array([0.0, 0.0, 0.0])
-        noise_std = 0.0
-    elif args.scenario == 2:
-        # Realistic uncertainties: actuation errors, start offset, sensor noise
-        # - Open loop suffers wheel drift/miscalibration
-        # - Closed loop has same physical imperfections
-        k_v_err_ol, k_w_err_ol = k_v_err_cl, k_w_err_cl = (
-            0.95,
-            1.05,
-        )
-        initial_offset = np.array(
-            [0.03, -0.02, np.deg2rad(4.0)]
-        )  # 3cm x, -2cm y, 4 deg yaw offset
-        noise_std = 0.003  # 3 mm sensor measurement noise
+    # Uncertainties of the scenario (open and closed loop share the same physical imperfections)
+    cfg = SCENARIOS[args.scenario]
+    initial_offset = np.array(cfg.initial_offset)
 
     try:
         # Each world carries a seed: it generates the random arena and also seeds the
@@ -242,11 +227,11 @@ def main():
                 objective=objective,
                 q_start_real=q_start_real,
                 speed_factor=args.speed_factor,
-                k_v_err_ol=k_v_err_ol,
-                k_w_err_ol=k_w_err_ol,
-                k_v_err_cl=k_v_err_cl,
-                k_w_err_cl=k_w_err_cl,
-                noise_pos_std=noise_std,
+                k_v_err_ol=cfg.k_v_err,
+                k_w_err_ol=cfg.k_w_err,
+                k_v_err_cl=cfg.k_v_err,
+                k_w_err_cl=cfg.k_w_err,
+                noise_pos_std=cfg.noise_std,
                 swift_state=swift_state,
                 robot_ol_vis=robot_ol_vis,
                 robot_cl_vis=robot_cl_vis,
@@ -290,7 +275,7 @@ def main():
             batch_results, save_path=str(args.out / f"{prefix}_trajectories.png")
         )
         plot_metrics_comparison(
-            batch_results, dt=0.05, save_path=str(args.out / f"{prefix}_metrics.png")
+            batch_results, dt=DT, save_path=str(args.out / f"{prefix}_metrics.png")
         )
 
     except KeyboardInterrupt:

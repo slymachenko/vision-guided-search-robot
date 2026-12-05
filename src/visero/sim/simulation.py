@@ -3,14 +3,15 @@ Simulation loop supporting single and simultaneous dual-robot execution in Swift
 """
 
 import numpy as np
-import roboticstoolbox as rtb
 import spatialgeometry as sg
 import spatialmath as sm
 
+from visero.config import DT, REACH_TOLERANCE, ROBOT_RADIUS, ROBOT_SIZE, STOP_DISTANCE
 from visero.control.closed_loop import compute_apf_control
-from visero.control.open_loop import actuate
-from visero.env.arena import check_collision, ROBOT_RADIUS, ROBOT_SIZE
+from visero.env.arena import check_collision
 from visero.env.swift_env import update_robot_pose
+from visero.robot import actuate, make_unicycle
+from visero.utils.geometry import point_to_start, pose_to_start
 
 
 def run_dual_sim(
@@ -19,14 +20,14 @@ def run_dual_sim(
     obstacles: list[dict],
     objective: dict,
     q_start_real: np.ndarray | None = None,
-    dt: float = 0.05,
+    dt: float = DT,
     speed_factor: float = 1.0,
     k_v_err_ol: float = 1.0,
     k_w_err_ol: float = 1.0,
     k_v_err_cl: float = 1.0,
     k_w_err_cl: float = 1.0,
     noise_pos_std: float = 0.0,
-    stop_distance: float = 0.09,
+    stop_distance: float = STOP_DISTANCE,
     max_steps: int = 1500,
     swift_state: dict | None = None,
     robot_ol_vis: sg.Cuboid | None = None,
@@ -36,6 +37,10 @@ def run_dual_sim(
     """
     Simulate both Open-Loop (orange) and Closed-Loop (blue) robots simultaneously
     in the same Swift environment.
+
+    `rng` is the random generator used for the closed-loop position measurement noise.
+    Pass a seeded generator (e.g. np.random.default_rng(seed)) for reproducible runs;
+    if None, a fresh unseeded generator is created.
     """
     if rng is None:
         rng = np.random.default_rng()
@@ -43,11 +48,8 @@ def run_dual_sim(
     # 1. Initialize kinematics for both robots
     real_start = q_start if q_start_real is None else q_start_real
 
-    robot_ol = rtb.Unicycle(dt=dt)
-    robot_ol.init(list(real_start))
-
-    robot_cl = rtb.Unicycle(dt=dt)
-    robot_cl.init(list(real_start))
+    robot_ol = make_unicycle(real_start, dt)
+    robot_cl = make_unicycle(real_start, dt)
 
     target_xy = np.array(objective["center"][:2], dtype=float)
     env = swift_state["env"] if swift_state is not None else None
@@ -170,7 +172,7 @@ def run_dual_sim(
 
     return {
         "open_loop": {
-            "reached": (final_dist_ol <= 0.11) and (col_ol == 0),
+            "reached": (final_dist_ol <= REACH_TOLERANCE) and (col_ol == 0),
             "collisions": col_ol,
             "time": len(v_hist_ol) * dt,
             "path_length": float(
@@ -182,7 +184,7 @@ def run_dual_sim(
             "w_hist": np.array(w_hist_ol),
         },
         "closed_loop": {
-            "reached": (final_dist_cl <= 0.11) and (col_cl == 0),
+            "reached": (final_dist_cl <= REACH_TOLERANCE) and (col_cl == 0),
             "collisions": col_cl,
             "time": len(v_hist_cl) * dt,
             "path_length": float(
@@ -204,8 +206,6 @@ from visero.control.exploration import (
     nearby_obstacles,
     objective_done,
     StuckDetector,
-    pose_to_start,
-    point_to_start,
 )
 
 
@@ -213,11 +213,11 @@ def run_scenario3_sim(
     q_start,
     obstacles,
     objective,
-    dt=0.05,
+    dt=DT,
     max_steps=4000,
     k_v_err=1.0,
     k_w_err=1.0,
-    stop_distance=0.09,
+    stop_distance=STOP_DISTANCE,
     recovery_timeout_s=3.0,
     speed_factor=1.0,
     swift_state=None,
@@ -231,8 +231,7 @@ def run_scenario3_sim(
     - Act: actuate() with actuator errors, unicycle step, collision count against the real world.
     """
     # --- setup ---
-    robot = rtb.Unicycle(dt=dt)
-    robot.init(list(q_start))
+    robot = make_unicycle(q_start, dt)
     q0 = np.array(q_start, dtype=float)  # start pose = origin of the memory
 
     camera = VirtualCamera(obstacles, objective["center"][:2])

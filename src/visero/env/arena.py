@@ -5,13 +5,8 @@ Completely independent of the visualization engine.
 
 import numpy as np
 
-# Physical robot dimensions: 10 cm (length) x 8 cm (width) x 5 cm (height)
-ROBOT_SIZE = (0.10, 0.08, 0.05)
-# Circumscribed bounding radius in the horizontal plane (~0.064 m)
-ROBOT_RADIUS = float(0.5 * np.hypot(ROBOT_SIZE[0], ROBOT_SIZE[1]))
-
-# Arena limits: 2m x 2m bounded by 20 cm high walls
-ARENA_BOUNDS = (0.0, 2.0, 0.0, 2.0)  # (x_min, x_max, y_min, y_max)
+from visero.config import ROBOT_RADIUS, ROBOT_SIZE, TARGET_RADIUS
+from visero.utils.geometry import box_closest_offset
 
 DEFAULT_WALLS = [
     {
@@ -106,13 +101,8 @@ def dist_point_to_obstacle(point: np.ndarray, obs: dict) -> float:
         return float(max(0.0, np.linalg.norm(p - center) - obs["radius"]))
 
     if obs["type"] == "box":
-        yaw = float(obs.get("yaw", 0.0))
-        cos_y, sin_y = np.cos(yaw), np.sin(yaw)
-        r_inv = np.array([[cos_y, sin_y], [-sin_y, cos_y]])
-        p_local = r_inv @ (p - center)
-        half = np.array([obs["size"][0] / 2.0, obs["size"][1] / 2.0])
-        q_local = np.clip(p_local, -half, half)
-        return float(np.linalg.norm(p_local - q_local))
+        offset, _ = box_closest_offset(p, obs)
+        return float(np.linalg.norm(offset))
 
     raise ValueError(f"Unknown obstacle type: {obs['type']}")
 
@@ -164,7 +154,7 @@ def check_collision(
     # 2. Collision with target (robot must stop before touching it)
     if objective is not None:
         target_center = np.array(objective["center"][:2], dtype=float)
-        target_radius = float(objective.get("radius", 0.02))
+        target_radius = float(objective.get("radius", TARGET_RADIUS))
         for pt in world_pts:
             if np.linalg.norm(pt - target_center) <= target_radius:
                 return True
@@ -179,8 +169,8 @@ def get_fixed_scenario() -> tuple[np.ndarray, list[dict], dict]:
     objective = {
         "type": "sphere",
         "kind": "objective",
-        "radius": 0.02,
-        "center": (1.8, 1.8, 0.02),
+        "radius": TARGET_RADIUS,
+        "center": (1.8, 1.8, TARGET_RADIUS),
     }
     return q_start, obstacles, objective
 
@@ -268,8 +258,8 @@ def generate_random_scenario(
         objective = {
             "type": "sphere",
             "kind": "objective",
-            "radius": 0.02,
-            "center": (tx, ty, 0.02),
+            "radius": TARGET_RADIUS,
+            "center": (tx, ty, TARGET_RADIUS),
         }
         return q_start, obstacles, objective
 
@@ -277,7 +267,7 @@ def generate_random_scenario(
     objective = {
         "type": "sphere",
         "kind": "objective",
-        "radius": 0.02,
-        "center": (1.8, 1.8, 0.02),
+        "radius": TARGET_RADIUS,
+        "center": (1.8, 1.8, TARGET_RADIUS),
     }
     return q_start, obstacles, objective

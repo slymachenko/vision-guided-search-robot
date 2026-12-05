@@ -10,7 +10,8 @@ import swift
 import time
 import logging
 
-from visero.env.arena import DEFAULT_WALLS, ROBOT_SIZE
+from visero.config import ROBOT_SIZE, TARGET_RADIUS
+from visero.env.arena import DEFAULT_WALLS
 
 
 def init_swift(
@@ -31,7 +32,7 @@ def init_swift(
         env.add(wall_shape)
 
     # 2. Add persistent target sphere (repositioned in each scenario)
-    target_shape = sg.Sphere(radius=0.02, color=(0.95, 0.1, 0.1, 1.0))
+    target_shape = sg.Sphere(radius=TARGET_RADIUS, color=(0.95, 0.1, 0.1, 1.0))
     target_shape.T = sm.SE3(0.0, 0.0, -1.0)  # Hidden initially
     env.add(target_shape)
 

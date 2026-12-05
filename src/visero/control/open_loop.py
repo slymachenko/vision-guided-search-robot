@@ -1,26 +1,11 @@
 """
-Open-loop turn-drive-turn planner and actuation model.
+Open-loop turn-drive-turn planner.
 """
 
 import numpy as np
 
-
-def wrap(angle: float) -> float:
-    """Wrap angle into [-pi, pi]"""
-    return float(np.arctan2(np.sin(angle), np.cos(angle)))
-
-
-def actuate(
-    u: np.ndarray | tuple[float, float],
-    k_v_err: float = 1.0,
-    k_w_err: float = 1.0,
-) -> np.ndarray:
-    """
-    Realized velocity commands.
-    In Scenario 1 (ideal): k_v_err = 1.0, k_w_err = 1.0.
-    In Scenario 2 (disturbed): k_v_err and k_w_err will introduce actuation error/drift.
-    """
-    return np.array([k_v_err * u[0], k_w_err * u[1]], dtype=float)
+from visero.config import DT, STOP_DISTANCE
+from visero.utils.geometry import wrap
 
 
 def plan_open_loop(
@@ -28,8 +13,8 @@ def plan_open_loop(
     waypoints: list[tuple[float, float]],
     w_bar: float = 1.0,
     v_bar: float = 0.3,
-    dt: float = 0.05,
-    stop_distance: float = 0.09,
+    dt: float = DT,
+    stop_distance: float = STOP_DISTANCE,
 ) -> list[tuple[float, float, int]]:
     """
     Plan open-loop commands [(v, w, n_steps), ...] through a sequence of waypoints.
