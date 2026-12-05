@@ -5,7 +5,8 @@ Virtual forward-facing camera: ray-cast depth scan and line-of-sight target dete
 import numpy as np
 
 from visero.config import ARENA_BOUNDS, GRID_RES
-from visero.control.planner import OccupancyGrid
+from visero.mapping.cells import OCCUPIED
+from visero.mapping.occupancy_grid import OccupancyGrid
 from visero.utils.geometry import wrap
 
 
@@ -33,10 +34,10 @@ class VirtualCamera:
         self.occupancy_grid.populate(obstacles)
 
         # The outer ring of cells stands for the arena walls (too thin to be rasterized)
-        self.occupancy_grid.grid[0, :] = 1
-        self.occupancy_grid.grid[-1, :] = 1
-        self.occupancy_grid.grid[:, 0] = 1
-        self.occupancy_grid.grid[:, -1] = 1
+        self.occupancy_grid.grid[0, :] = OCCUPIED
+        self.occupancy_grid.grid[-1, :] = OCCUPIED
+        self.occupancy_grid.grid[:, 0] = OCCUPIED
+        self.occupancy_grid.grid[:, -1] = OCCUPIED
 
         self.n_rays = (
             int(np.ceil(self.fov * self.max_range / (0.8 * self.occupancy_grid.res)))
@@ -66,7 +67,7 @@ class VirtualCamera:
         cols = np.clip(cols, 0, self.occupancy_grid.width - 1)
         rows = np.clip(rows, 0, self.occupancy_grid.height - 1)
 
-        occupied = self.occupancy_grid.grid[rows, cols] == 1
+        occupied = self.occupancy_grid.grid[rows, cols] == OCCUPIED
 
         hits = occupied.any(axis=1)
         first = occupied.argmax(axis=1)
@@ -105,7 +106,7 @@ class VirtualCamera:
         cols = np.clip(cols, 0, self.occupancy_grid.width - 1)
         rows = np.clip(rows, 0, self.occupancy_grid.height - 1)
 
-        if np.sum(self.occupancy_grid.grid[rows, cols] == 1) > 0:
+        if np.sum(self.occupancy_grid.grid[rows, cols] == OCCUPIED) > 0:
             return None
 
         return self.target

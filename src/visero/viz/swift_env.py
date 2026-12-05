@@ -1,8 +1,9 @@
 """
 Swift 3D visualization manager.
-Handles scene loading, camera perspective, obstacle rendering and tab reuse across seeds.
+Handles scene loading, camera perspective, obstacle rendering and tab reuse across seeds, and draws the robots during a simulation through SwiftRenderer.
 """
 
+from collections.abc import Sequence
 import numpy as np
 import spatialgeometry as sg
 import spatialmath as sm
@@ -12,6 +13,22 @@ import logging
 
 from visero.config import ROBOT_SIZE, TARGET_RADIUS
 from visero.env.arena import DEFAULT_WALLS
+
+Color = tuple[float, float, float, float]
+
+# Robot body colours
+ORANGE: Color = (1.0, 0.5, 0.0, 1.0)  # open loop
+BLUE: Color = (0.2, 0.5, 0.9, 1.0)  # closed loop / search robot
+
+# Breadcrumb colours, by the trail tag the simulation reports for each robot
+TRAIL_COLORS: dict[str, Color] = {
+    "open_loop": (1.0, 0.5, 0.0, 0.6),
+    "closed_loop": (0.2, 0.5, 0.9, 0.6),
+    "explore": (0.1, 0.8, 0.3, 0.5),  # search robot, target not seen yet
+    "target": (0.2, 0.5, 0.9, 0.6),  # search robot, heading to the seen target
+}
+CRUMB_EVERY = 6  # leave a breadcrumb every N simulation steps
+CRUMB_RADIUS = 0.007  # [m]
 
 
 def init_swift(
@@ -120,3 +137,71 @@ def update_robot_pose(
     lz = robot_size[2]
     # Place robot bottom flush on the ground (z = lz / 2)
     robot_shape.T = sm.SE3(x, y, lz / 2.0) * sm.SE3.Rz(theta)
+
+
+class SwiftRenderer:
+    """
+    Draws robots and their breadcrumb trails in a Swift tab while a simulation runs.
+
+    The simulation loops only call begin() / on_step() / finish(); they never touch Swift
+    directly, so they run headless when no renderer is passed. The renderer owns the Swift
+    tab and the robot markers, which are reused across worlds via load_world().
+    """
+
+    def __init__(
+        self,
+        robot_colors: Sequence[Color],
+        speed_factor: float = 1.0,
+        browser: str = "browser",
+    ):
+        self.speed_factor = speed_factor
+        self.state = init_swift(browser=browser)
+        self.env = self.state["env"]
+        self.markers = [create_robot_marker(self.env, color=c) for c in robot_colors]
+        self._render_stride = 1
+        self._vis_dt = 0.0
+
+    def load_world(
+        self, obstacles: list[dict], objective: dict, start_poses: Sequence[np.ndarray]
+    ) -> None:
+        """Replace the obstacles of the previous world and place every robot at its start pose."""
+        load_scenario_in_swift(self.state, obstacles, objective)
+        for marker, q in zip(self.markers, start_poses):
+            update_robot_pose(marker, q)
+
+    def begin(self, dt: float) -> None:
+        """Called by the simulation before its first step, with the simulation time step."""
+        self._render_stride = max(1, int(round(self.speed_factor / 2.0)))
+        self._vis_dt = (dt * self._render_stride) / max(self.speed_factor, 1e-3)
+
+    def on_step(
+        self, step: int, poses: Sequence[np.ndarray], trails: Sequence[str | None]
+    ) -> None:
+        """
+        Called after every simulation step with the pose of every robot (same order as
+        robot_colors) and its trail tag (a TRAIL_COLORS key, or None for no breadcrumb).
+        """
+        if step % CRUMB_EVERY == 0:
+            for q, trail in zip(poses, trails):
+                if trail is not None:
+                    crumb = sg.Sphere(
+                        radius=CRUMB_RADIUS,
+                        pose=sm.SE3(q[0], q[1], CRUMB_RADIUS),
+                        color=TRAIL_COLORS[trail],
+                    )
+                    self.state["dynamic_handles"].append(self.env.add(crumb))
+
+        if step % self._render_stride == 0:
+            for marker, q in zip(self.markers, poses):
+                update_robot_pose(marker, q, ROBOT_SIZE)
+            self.env.step(self._vis_dt)
+
+    def finish(self, poses: Sequence[np.ndarray]) -> None:
+        """Called once after the last simulation step: final refresh of the robot poses."""
+        for marker, q in zip(self.markers, poses):
+            update_robot_pose(marker, q, ROBOT_SIZE)
+        self.env.step(0.0)
+
+    def close(self) -> None:
+        """Close the Swift tab."""
+        close_swift_env(self.state)

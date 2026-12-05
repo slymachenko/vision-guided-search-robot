@@ -17,21 +17,16 @@ import numpy as np
 
 from visero.config import DT, SCENARIOS
 from visero.env.arena import get_fixed_scenario, generate_random_scenario
-from visero.env.swift_env import (
-    init_swift,
-    load_scenario_in_swift,
-    create_robot_marker,
-    update_robot_pose,
-    close_swift_env,
-)
 from visero.control.planner import plan_path
 from visero.control.open_loop import plan_open_loop
-from visero.sim.simulation import run_dual_sim, run_scenario3_sim
-from visero.sim.analysis import (
+from visero.sim.dual_sim import run_dual_sim
+from visero.sim.search_sim import run_search_sim
+from visero.viz.plots import (
     plot_trajectories_2d,
     plot_metrics_comparison,
     plot_scenario3_2d,
 )
+from visero.viz.swift_env import BLUE, ORANGE, SwiftRenderer
 
 
 def _positive_int(text: str) -> int:
@@ -107,9 +102,7 @@ def parse_args() -> argparse.Namespace:
 def run_scenario3(args):
     print("RUNNING SCENARIO 3: SEARCH WITH LIMITED PERCEPTION (virtual camera)")
 
-    swift_state = init_swift()
-    env = swift_state["env"]
-    robot_vis = create_robot_marker(env, color=(0.2, 0.5, 0.9, 1.0))
+    renderer = SwiftRenderer(robot_colors=[BLUE], speed_factor=args.speed_factor)
     cfg = SCENARIOS[3]
 
     try:
@@ -125,18 +118,15 @@ def run_scenario3(args):
         batch_results = []
         for label, q_start, obstacles, objective in scenarios:
             print(f"\n--- Loading {label} ---")
-            load_scenario_in_swift(swift_state, obstacles, objective)
-            update_robot_pose(robot_vis, q_start)
+            renderer.load_world(obstacles, objective, [q_start])
 
-            res = run_scenario3_sim(
+            res = run_search_sim(
                 q_start,
                 obstacles,
                 objective,
                 k_v_err=cfg.k_v_err,
                 k_w_err=cfg.k_w_err,
-                speed_factor=args.speed_factor,
-                swift_state=swift_state,
-                robot_vis=robot_vis,
+                renderer=renderer,
             )
             batch_results.append(
                 {
@@ -168,7 +158,7 @@ def run_scenario3(args):
     except KeyboardInterrupt:
         print("\nSimulation stopped by user.")
     finally:
-        close_swift_env(swift_state)
+        renderer.close()
 
 
 def main():
@@ -181,12 +171,10 @@ def main():
 
     print(f"RUNNING SCENARIO {args.scenario}: DUAL ROBOT (Open-Loop vs Closed-Loop)")
 
-    swift_state = init_swift()
-    env = swift_state["env"]
-
-    # Visual robot markers: orange (open loop) and blue (closed loop)
-    robot_ol_vis = create_robot_marker(env, color=(1.0, 0.5, 0.0, 1.0))
-    robot_cl_vis = create_robot_marker(env, color=(0.2, 0.5, 0.9, 1.0))
+    # Swift tab with two robot markers: orange (open loop) and blue (closed loop)
+    renderer = SwiftRenderer(
+        robot_colors=[ORANGE, BLUE], speed_factor=args.speed_factor
+    )
 
     # Uncertainties of the scenario (open and closed loop share the same physical imperfections)
     cfg = SCENARIOS[args.scenario]
@@ -207,7 +195,6 @@ def main():
         batch_results = []
         for label, seed, q_start, obstacles, objective in scenarios:
             print(f"\n--- Loading {label} ---")
-            load_scenario_in_swift(swift_state, obstacles, objective)
 
             # 1. Plan path for Open Loop with A* and Line-of-Sight
             _, waypoints = plan_path(q_start, objective["center"][:2], obstacles)
@@ -215,8 +202,7 @@ def main():
 
             # 2. Start both robots at the same initial pose (with optional offset for realism)
             q_start_real = q_start + initial_offset
-            update_robot_pose(robot_ol_vis, q_start_real)
-            update_robot_pose(robot_cl_vis, q_start_real)
+            renderer.load_world(obstacles, objective, [q_start_real, q_start_real])
 
             # 3. Run both robots simultaneously in Swift
             print("Simulating Open-Loop (orange) and Closed-Loop (blue) in Swift...")
@@ -226,16 +212,13 @@ def main():
                 obstacles=obstacles,
                 objective=objective,
                 q_start_real=q_start_real,
-                speed_factor=args.speed_factor,
                 k_v_err_ol=cfg.k_v_err,
                 k_w_err_ol=cfg.k_w_err,
                 k_v_err_cl=cfg.k_v_err,
                 k_w_err_cl=cfg.k_w_err,
                 noise_pos_std=cfg.noise_std,
-                swift_state=swift_state,
-                robot_ol_vis=robot_ol_vis,
-                robot_cl_vis=robot_cl_vis,
                 rng=np.random.default_rng(seed),
+                renderer=renderer,
             )
 
             res_ol = results["open_loop"]
@@ -281,7 +264,7 @@ def main():
     except KeyboardInterrupt:
         print("\nSimulation stopped by user.")
     finally:
-        close_swift_env(swift_state)
+        renderer.close()
 
 
 if __name__ == "__main__":

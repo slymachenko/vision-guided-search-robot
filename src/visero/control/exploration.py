@@ -7,7 +7,7 @@ from collections import deque
 import numpy as np
 
 from visero.config import INFLATION_MARGIN, ROBOT_RADIUS
-from visero.env.exploration_grid import FREE, OCCUPIED, UNKNOWN
+from visero.mapping.cells import FREE, OCCUPIED, UNKNOWN
 from visero.utils.geometry import wrap
 
 # 8-connected moves (dcol, drow): 4 straight + 4 diagonal

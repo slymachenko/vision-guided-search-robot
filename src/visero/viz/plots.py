@@ -1,5 +1,5 @@
 """
-Plotting and performance analysis module.
+Plotting and performance analysis module (matplotlib).
 Generates 2D arena reconstructions and comparative metric charts in outputs/figures.
 """
 
@@ -163,10 +163,7 @@ def plot_metrics_comparison(
     axs[0, 0].bar(x - width / 2, dist_ol, width, label="Open-Loop", color="tab:orange")
     axs[0, 0].bar(x + width / 2, dist_cl, width, label="Closed-Loop", color="tab:blue")
     axs[0, 0].axhline(
-        STOP_DISTANCE,
-        color="red",
-        linestyle=":",
-        label=f"Stop Target ({STOP_DISTANCE}m)",
+        STOP_DISTANCE, color="red", linestyle=":", label=f"Stop Target ({STOP_DISTANCE}m)"
     )
     axs[0, 0].set_title("Final Distance to Target Center")
     axs[0, 0].set_ylabel("Distance [m]")
@@ -244,19 +241,11 @@ def plot_scenario3_2d(batch_results, save_path="outputs/figures/scenario3_maps.p
         memory = res["memory"]
 
         # 1. Memory as an image, placed in the start frame and rotated/translated into the arena frame
-        cmap = ListedColormap(["0.75", "white", "black"])  # UNKNOWN, FREE, OCCUPIED
+        cmap = ListedColormap(["0.75", "white", "black"])          # UNKNOWN, FREE, OCCUPIED
         to_arena = Affine2D().rotate(q0[2]).translate(q0[0], q0[1]) + ax.transData
-        ax.imshow(
-            memory.grid,
-            origin="lower",
-            cmap=cmap,
-            vmin=0,
-            vmax=2,
-            interpolation="nearest",
-            extent=(memory.x_min, memory.x_max, memory.y_min, memory.y_max),
-            transform=to_arena,
-            zorder=0,
-        )
+        ax.imshow(memory.grid, origin="lower", cmap=cmap, vmin=0, vmax=2, interpolation="nearest",
+                  extent=(memory.x_min, memory.x_max, memory.y_min, memory.y_max),
+                  transform=to_arena, zorder=0)
 
         # 2. Real obstacles, start and target on top
         draw_arena_2d(ax, item["obstacles"], item["objective"], q0)
@@ -267,39 +256,13 @@ def plot_scenario3_2d(batch_results, save_path="outputs/figures/scenario3_maps.p
             k = int(round(res["time_detected"] / item["dt"]))
         else:
             k = len(q)
-        ax.plot(
-            q[: k + 1, 0],
-            q[: k + 1, 1],
-            color="tab:green",
-            lw=1.6,
-            label="Exploring",
-            zorder=4,
-        )
+        ax.plot(q[:k + 1, 0], q[:k + 1, 1], color="tab:green", lw=1.6, label="Exploring", zorder=4)
         if k < len(q):
-            ax.plot(
-                q[k:, 0],
-                q[k:, 1],
-                color="tab:blue",
-                lw=1.6,
-                label="Approaching",
-                zorder=4,
-            )
-            ax.plot(
-                q[k, 0],
-                q[k, 1],
-                "o",
-                color="tab:blue",
-                markersize=6,
-                zorder=6,
-                label="Target seen",
-            )
+            ax.plot(q[k:, 0], q[k:, 1], color="tab:blue", lw=1.6, label="Approaching", zorder=4)
+            ax.plot(q[k, 0], q[k, 1], "o", color="tab:blue", markersize=6, zorder=6, label="Target seen")
 
         status = "OK" if res["reached"] else res["outcome"].upper()
-        seen = (
-            f"{res['time_detected']:.1f}s"
-            if res["time_detected"] is not None
-            else "never"
-        )
+        seen = f"{res['time_detected']:.1f}s" if res["time_detected"] is not None else "never"
         ax.set_title(
             f"[{item['label']}] {status} | seen {seen} | total {res['time']:.1f}s | coll {res['collisions']}",
             fontsize=8.5,

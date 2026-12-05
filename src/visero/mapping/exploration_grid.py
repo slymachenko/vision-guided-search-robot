@@ -10,24 +10,12 @@ Coordinates:
 - Indexing is grid[row, col] with row <-> y, col <-> x; methods take (col, row).
 """
 
-from enum import IntEnum
+from __future__ import annotations
 
 import numpy as np
 
 from visero.config import GRID_RES
-
-
-class CellState(IntEnum):
-    """Possible states for each cell in the grid."""
-
-    UNKNOWN = 0
-    FREE = 1
-    OCCUPIED = 2
-
-
-UNKNOWN = CellState.UNKNOWN
-FREE = CellState.FREE
-OCCUPIED = CellState.OCCUPIED
+from visero.mapping.cells import FREE, OCCUPIED, CellState
 
 
 class ExplorationGrid:
