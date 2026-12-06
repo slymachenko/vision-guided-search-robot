@@ -4,8 +4,9 @@ Generates unicycle velocity commands (v, omega) based on attractive and repulsiv
 """
 
 import numpy as np
-from visero.control.open_loop import wrap
-from visero.env.arena import ROBOT_RADIUS
+
+from visero.config import APF_RADIUS_MARGIN, ROBOT_RADIUS
+from visero.geometry import box_closest_offset, wrap
 
 
 def closest_surface_info(
@@ -13,7 +14,7 @@ def closest_surface_info(
 ) -> tuple[float, np.ndarray]:
     """
     Compute surface clearance distance d and outward normal n_hat
-    from 2D robot center p to an obstacle (cylinder or box).
+    from 2D robot center p to an obstacle (cylinder or box)
     """
     center = np.array(obs["center"][:2], dtype=float)
 
@@ -27,14 +28,7 @@ def closest_surface_info(
         return d, n_hat
 
     if obs["type"] == "box":
-        hx, hy = obs["size"][0] / 2.0, obs["size"][1] / 2.0
-        yaw = float(obs.get("yaw", 0.0))
-        c, s = np.cos(yaw), np.sin(yaw)
-        rot = np.array([[c, -s], [s, c]])
-
-        p_loc = rot.T @ (p - center)
-        q_loc = np.array([np.clip(p_loc[0], -hx, hx), np.clip(p_loc[1], -hy, hy)])
-        diff = p_loc - q_loc
+        diff, rot = box_closest_offset(p, obs)
         dist_s = float(np.linalg.norm(diff))
 
         if dist_s > 1e-6:
@@ -52,7 +46,7 @@ def compute_apf_control(
     q: np.ndarray,
     target_xy: np.ndarray,
     obstacles: list[dict],
-    r_robot: float = ROBOT_RADIUS + 0.008,
+    r_robot: float = ROBOT_RADIUS + APF_RADIUS_MARGIN,
     stop_dist: float = 0.085,
     k_att: float = 1.0,
     k_rep: float = 0.0030,
@@ -65,7 +59,7 @@ def compute_apf_control(
     """
     Compute unicycle (v, omega) using a tangential APF.
     Stops smoothly when distance to target center reaches stop_dist.
-    Returns (v, omega, dist_to_target_center).
+    Returns (v, omega, dist_to_target_center)
     """
     x, y, theta = q
     p = np.array([x, y], dtype=float)
