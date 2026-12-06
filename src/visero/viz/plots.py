@@ -1,18 +1,28 @@
 """
-Plotting and performance analysis module.
-Generates 2D arena reconstructions and comparative metric charts in outputs/figures.
+Plotting and performance analysis module (matplotlib).
+Generates 2D arena reconstructions and comparative metric charts from experiment results.
 """
 
 import os
+from collections.abc import Sequence
 import matplotlib.pyplot as plt
+from matplotlib.axes import Axes
 from matplotlib.patches import Circle, Polygon
 import numpy as np
 from matplotlib.colors import ListedColormap
 from matplotlib.transforms import Affine2D
 
+from visero.config import ARENA_BOUNDS, DT, PLOT_MARGIN, STOP_DISTANCE, TARGET_RADIUS
+from visero.sim.results import BatchItem
+from visero.geometry import box_corners
+
+# Axis limits of the 2D arena plots
+X_LIM = (ARENA_BOUNDS[0] - PLOT_MARGIN, ARENA_BOUNDS[1] + PLOT_MARGIN)
+Y_LIM = (ARENA_BOUNDS[2] - PLOT_MARGIN, ARENA_BOUNDS[3] + PLOT_MARGIN)
+
 
 def draw_arena_2d(
-    ax, obstacles: list[dict], objective: dict, q_start: np.ndarray | None = None
+    ax: Axes, obstacles: list[dict], objective: dict, q_start: np.ndarray | None = None
 ) -> None:
     """Draw perimeter walls, box obstacles (with yaw), cylinders and target on a 2D axis."""
     for obs in obstacles:
@@ -20,14 +30,7 @@ def draw_arena_2d(
             cx, cy = obs["center"][0], obs["center"][1]
             ax.add_patch(Circle((cx, cy), obs["radius"], color="tab:red", alpha=0.5))
         elif obs["type"] == "box":
-            cx, cy = obs["center"][0], obs["center"][1]
-            hx, hy = obs["size"][0] / 2.0, obs["size"][1] / 2.0
-            yaw = float(obs.get("yaw", 0.0))
-            c, s = np.cos(yaw), np.sin(yaw)
-            rot = np.array([[c, -s], [s, c]])
-            local_corners = np.array([[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]])
-            world_corners = local_corners @ rot.T + np.array([cx, cy])
-
+            world_corners = box_corners(obs)
             is_wall = obs.get("kind") == "wall"
             color = "0.2" if is_wall else "tab:gray"
             alpha = 0.9 if is_wall else 0.6
@@ -35,7 +38,7 @@ def draw_arena_2d(
 
     # Target
     tx, ty = objective["center"][0], objective["center"][1]
-    tr = objective.get("radius", 0.02)
+    tr = objective.get("radius", TARGET_RADIUS)
     ax.add_patch(Circle((tx, ty), tr, color="red", zorder=5))
     ax.plot(tx, ty, "r*", markersize=10, zorder=6, label="Target")
 
@@ -51,7 +54,8 @@ def draw_arena_2d(
 
 
 def plot_trajectories_2d(
-    batch_results: list[dict], save_path: str = "outputs/figures/trajectories.png"
+    batch_results: Sequence[BatchItem],
+    save_path: str = "outputs/figures/trajectories.png",
 ) -> None:
     """
     Save 2D trajectory reconstructions comparing Open-Loop (orange) vs Closed-Loop (blue).
@@ -67,12 +71,12 @@ def plot_trajectories_2d(
 
     for idx, item in enumerate(batch_results):
         ax = axes[idx]
-        obstacles = item["obstacles"]
-        objective = item["objective"]
-        q_start = item["q_start"]
-        res_ol = item["open_loop"]
-        res_cl = item["closed_loop"]
-        waypoints = item.get("waypoints")
+        obstacles = item.world.obstacles
+        objective = item.world.objective
+        q_start = item.q_start
+        res_ol = item.result.open_loop
+        res_cl = item.result.closed_loop
+        waypoints = item.waypoints
 
         # 1. Draw arena layout
         draw_arena_2d(ax, obstacles, objective, q_start)
@@ -91,8 +95,8 @@ def plot_trajectories_2d(
             )
 
         # 3. Draw executed trajectories
-        q_ol = res_ol["q_hist"]
-        q_cl = res_cl["q_hist"]
+        q_ol = res_ol.q_hist
+        q_cl = res_cl.q_hist
         ax.plot(
             q_ol[:, 0],
             q_ol[:, 1],
@@ -110,17 +114,17 @@ def plot_trajectories_2d(
             label="Closed-Loop",
         )
 
-        label = item.get("label", f"Trial {idx}")
-        status_ol = "OK" if res_ol["reached"] else "FAIL"
-        status_cl = "OK" if res_cl["reached"] else "FAIL"
+        label = item.label
+        status_ol = "OK" if res_ol.reached else "FAIL"
+        status_cl = "OK" if res_cl.reached else "FAIL"
 
         ax.set_title(
-            f"[{label}] OL: {status_ol} (d={res_ol['final_distance']:.2f}m) | CL: {status_cl} (d={res_cl['final_distance']:.2f}m)",
+            f"[{label}] OL: {status_ol} (d={res_ol.final_distance:.2f}m) | CL: {status_cl} (d={res_cl.final_distance:.2f}m)",
             fontsize=8.5,
         )
         ax.set_aspect("equal")
-        ax.set_xlim(-0.05, 2.05)
-        ax.set_ylim(-0.05, 2.05)
+        ax.set_xlim(*X_LIM)
+        ax.set_ylim(*Y_LIM)
         ax.set_axisbelow(True)
         ax.grid(True, color="0.9", linestyle=":")
         if idx == 0:
@@ -137,32 +141,37 @@ def plot_trajectories_2d(
 
 
 def plot_metrics_comparison(
-    batch_results: list[dict],
-    dt: float = 0.05,
+    batch_results: Sequence[BatchItem],
+    dt: float = DT,
     save_path: str = "outputs/figures/metrics.png",
 ) -> None:
     """Save quantitative comparison charts between Open-Loop and Closed-Loop."""
     os.makedirs(os.path.dirname(save_path), exist_ok=True)
-    labels = [r.get("label", str(i)) for i, r in enumerate(batch_results)]
+    labels = [item.label for item in batch_results]
     x = np.arange(len(labels))
     width = 0.35
 
     # Extract metrics
-    dist_ol = [r["open_loop"]["final_distance"] for r in batch_results]
-    dist_cl = [r["closed_loop"]["final_distance"] for r in batch_results]
+    dist_ol = [item.result.open_loop.final_distance for item in batch_results]
+    dist_cl = [item.result.closed_loop.final_distance for item in batch_results]
 
-    col_ol = [r["open_loop"]["collisions"] for r in batch_results]
-    col_cl = [r["closed_loop"]["collisions"] for r in batch_results]
+    col_ol = [item.result.open_loop.collisions for item in batch_results]
+    col_cl = [item.result.closed_loop.collisions for item in batch_results]
 
-    len_ol = [r["open_loop"]["path_length"] for r in batch_results]
-    len_cl = [r["closed_loop"]["path_length"] for r in batch_results]
+    len_ol = [item.result.open_loop.path_length for item in batch_results]
+    len_cl = [item.result.closed_loop.path_length for item in batch_results]
 
     fig, axs = plt.subplots(2, 2, figsize=(11, 8))
 
     # 1. Final distance from target center
     axs[0, 0].bar(x - width / 2, dist_ol, width, label="Open-Loop", color="tab:orange")
     axs[0, 0].bar(x + width / 2, dist_cl, width, label="Closed-Loop", color="tab:blue")
-    axs[0, 0].axhline(0.09, color="red", linestyle=":", label="Stop Target (0.09m)")
+    axs[0, 0].axhline(
+        STOP_DISTANCE,
+        color="red",
+        linestyle=":",
+        label=f"Stop Target ({STOP_DISTANCE}m)",
+    )
     axs[0, 0].set_title("Final Distance to Target Center")
     axs[0, 0].set_ylabel("Distance [m]")
     axs[0, 0].set_xticks(x)
@@ -192,21 +201,21 @@ def plot_metrics_comparison(
 
     # 4. Control input comparison v(t) and w(t) for trial 0
     if len(batch_results) > 0:
-        res0_ol = batch_results[0]["open_loop"]
-        res0_cl = batch_results[0]["closed_loop"]
+        res0_ol = batch_results[0].result.open_loop
+        res0_cl = batch_results[0].result.closed_loop
 
-        t_ol = np.arange(len(res0_ol["v_hist"])) * dt
-        t_cl = np.arange(len(res0_cl["v_hist"])) * dt
+        t_ol = np.arange(len(res0_ol.v_hist)) * dt
+        t_cl = np.arange(len(res0_cl.v_hist)) * dt
 
         axs[1, 1].plot(
             t_ol,
-            res0_ol["v_hist"],
+            res0_ol.v_hist,
             color="tab:orange",
             linestyle="--",
             label="v OL (turn-drive)",
         )
         axs[1, 1].plot(
-            t_cl, res0_cl["v_hist"], color="tab:blue", label="v CL (smooth APF)"
+            t_cl, res0_cl.v_hist, color="tab:blue", label="v CL (smooth APF)"
         )
         axs[1, 1].set_title(f"Linear Velocity v(t) - {labels[0]}")
         axs[1, 1].set_xlabel("Time [s]")
@@ -220,7 +229,10 @@ def plot_metrics_comparison(
     print(f"Saved metrics summary plot: {save_path}")
 
 
-def plot_scenario3_2d(batch_results, save_path="outputs/figures/scenario3_maps.png"):
+def plot_scenario3_2d(
+    batch_results: Sequence[BatchItem],
+    save_path: str = "outputs/figures/scenario3_maps.png",
+) -> None:
     """
     Save one panel per arena: explored memory (grey unknown, white free, black occupied),
     real obstacles, robot path (green exploring, blue after the target was seen), start and target.
@@ -234,40 +246,70 @@ def plot_scenario3_2d(batch_results, save_path="outputs/figures/scenario3_maps.p
 
     for idx, item in enumerate(batch_results):
         ax = axes[idx]
-        res = item["result"]
-        q0 = np.asarray(item["q_start"], dtype=float)
-        memory = res["memory"]
+        res = item.result
+        q0 = np.asarray(item.q_start, dtype=float)
+        memory = res.memory
 
         # 1. Memory as an image, placed in the start frame and rotated/translated into the arena frame
-        cmap = ListedColormap(["0.75", "white", "black"])          # UNKNOWN, FREE, OCCUPIED
+        cmap = ListedColormap(["0.75", "white", "black"])  # UNKNOWN, FREE, OCCUPIED
         to_arena = Affine2D().rotate(q0[2]).translate(q0[0], q0[1]) + ax.transData
-        ax.imshow(memory.grid, origin="lower", cmap=cmap, vmin=0, vmax=2, interpolation="nearest",
-                  extent=(memory.x_min, memory.x_max, memory.y_min, memory.y_max),
-                  transform=to_arena, zorder=0)
+        ax.imshow(
+            memory.grid,
+            origin="lower",
+            cmap=cmap,
+            vmin=0,
+            vmax=2,
+            interpolation="nearest",
+            extent=(memory.x_min, memory.x_max, memory.y_min, memory.y_max),
+            transform=to_arena,
+            zorder=0,
+        )
 
         # 2. Real obstacles, start and target on top
-        draw_arena_2d(ax, item["obstacles"], item["objective"], q0)
+        draw_arena_2d(ax, item.world.obstacles, item.world.objective, q0)
 
         # 3. Robot path: green while exploring, blue after detection
-        q = res["q_hist"]
-        if res["time_detected"] is not None:
-            k = int(round(res["time_detected"] / item["dt"]))
+        q = res.q_hist
+        if res.time_detected is not None:
+            k = int(round(res.time_detected / item.dt))
         else:
             k = len(q)
-        ax.plot(q[:k + 1, 0], q[:k + 1, 1], color="tab:green", lw=1.6, label="Exploring", zorder=4)
+        ax.plot(
+            q[: k + 1, 0],
+            q[: k + 1, 1],
+            color="tab:green",
+            lw=1.6,
+            label="Exploring",
+            zorder=4,
+        )
         if k < len(q):
-            ax.plot(q[k:, 0], q[k:, 1], color="tab:blue", lw=1.6, label="Approaching", zorder=4)
-            ax.plot(q[k, 0], q[k, 1], "o", color="tab:blue", markersize=6, zorder=6, label="Target seen")
+            ax.plot(
+                q[k:, 0],
+                q[k:, 1],
+                color="tab:blue",
+                lw=1.6,
+                label="Approaching",
+                zorder=4,
+            )
+            ax.plot(
+                q[k, 0],
+                q[k, 1],
+                "o",
+                color="tab:blue",
+                markersize=6,
+                zorder=6,
+                label="Target seen",
+            )
 
-        status = "OK" if res["reached"] else res["outcome"].upper()
-        seen = f"{res['time_detected']:.1f}s" if res["time_detected"] is not None else "never"
+        status = "OK" if res.reached else res.outcome.upper()
+        seen = f"{res.time_detected:.1f}s" if res.time_detected is not None else "never"
         ax.set_title(
-            f"[{item['label']}] {status} | seen {seen} | total {res['time']:.1f}s | coll {res['collisions']}",
+            f"[{item.label}] {status} | seen {seen} | total {res.time:.1f}s | coll {res.collisions}",
             fontsize=8.5,
         )
         ax.set_aspect("equal")
-        ax.set_xlim(-0.05, 2.05)
-        ax.set_ylim(-0.05, 2.05)
+        ax.set_xlim(*X_LIM)
+        ax.set_ylim(*Y_LIM)
         ax.legend(fontsize=7, loc="lower right")
 
     for ax in axes[n:]:
