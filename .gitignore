@@ -1,0 +1,11 @@
+# general
+/data/
+/local/
+/outputs/
+
+# packages
+__pycache__/
+*.egg-info/
+
+# workspace settings
+.vscode
