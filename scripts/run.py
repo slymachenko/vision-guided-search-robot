@@ -1,5 +1,5 @@
 """
-Main entry point for robot simulation.
+CLI of the robot simulation.
 
 Scenarios 1 and 2 run Open-Loop (orange) and Closed-Loop (blue) side-by-side in Swift;
 scenario 3 runs the search with limited perception (virtual camera).
@@ -7,26 +7,13 @@ scenario 3 runs the search with limited perception (virtual camera).
 Usage:
     python scripts/run.py -s 2 -n 10 --speed-factor 5.0     # 10 random arenas
     python scripts/run.py -s 1 --fixed -p 1.0               # the fixed arena
+    python scripts/run.py -s 3 --headless                   # no Swift viewer, figures only
 """
 
 import argparse
-import time
 from pathlib import Path
 
-import numpy as np
-
-from visero.config import DT, SCENARIOS
-from visero.env.arena import get_fixed_scenario, generate_random_scenario
-from visero.control.planner import plan_path
-from visero.control.open_loop import plan_open_loop
-from visero.sim.dual_sim import run_dual_sim
-from visero.sim.search_sim import run_search_sim
-from visero.viz.plots import (
-    plot_trajectories_2d,
-    plot_metrics_comparison,
-    plot_scenario3_2d,
-)
-from visero.viz.swift_env import BLUE, ORANGE, SwiftRenderer
+from visero.experiments import make_worlds, run_experiment, save_figures
 
 
 def _positive_int(text: str) -> int:
@@ -90,6 +77,11 @@ def parse_args() -> argparse.Namespace:
         help="Pause in seconds after each arena, to observe the final pose",
     )
     parser.add_argument(
+        "--headless",
+        action="store_true",
+        help="Run without the Swift viewer (no browser, no pauses); only print metrics and save figures",
+    )
+    parser.add_argument(
         "-o",
         "--out",
         type=Path,
@@ -99,172 +91,23 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def run_scenario3(args):
-    print("RUNNING SCENARIO 3: SEARCH WITH LIMITED PERCEPTION (virtual camera)")
-
-    renderer = SwiftRenderer(robot_colors=[BLUE], speed_factor=args.speed_factor)
-    cfg = SCENARIOS[3]
+def main() -> None:
+    args = parse_args()
+    worlds = make_worlds(fixed=args.fixed, n_seeds=args.n_seeds)
 
     try:
-        if args.fixed:
-            q_start, obstacles, objective = get_fixed_scenario()
-            scenarios = [("fixed", q_start, obstacles, objective)]
-        else:
-            scenarios = []
-            for s in range(args.n_seeds):
-                q_start, obstacles, objective = generate_random_scenario(seed=s)
-                scenarios.append((f"seed_{s}", q_start, obstacles, objective))
-
-        batch_results = []
-        for label, q_start, obstacles, objective in scenarios:
-            print(f"\n--- Loading {label} ---")
-            renderer.load_world(obstacles, objective, [q_start])
-
-            res = run_search_sim(
-                q_start,
-                obstacles,
-                objective,
-                k_v_err=cfg.k_v_err,
-                k_w_err=cfg.k_w_err,
-                renderer=renderer,
-            )
-            batch_results.append(
-                {
-                    "label": label,
-                    "q_start": q_start,
-                    "obstacles": obstacles,
-                    "objective": objective,
-                    "result": res,
-                    "dt": DT,
-                }
-            )
-
-            seen = (
-                f"{res['time_detected']:.2f}s"
-                if res["time_detected"] is not None
-                else "never"
-            )
-            print(
-                f"  Outcome: {res['outcome']} | Reached: {res['reached']} | Target seen: {seen} | "
-                f"Time: {res['time']:.2f}s | Path: {res['path_length']:.2f}m | "
-                f"Collisions: {res['collisions']} | Bans: {res['n_bans']} | "
-                f"Final Dist: {res['final_distance']:.4f}m"
-            )
-            time.sleep(args.pause_between)
-
-        prefix = "scenario_3_" + ("fixed" if args.fixed else "random_batch")
-        plot_scenario3_2d(batch_results, save_path=str(args.out / f"{prefix}_maps.png"))
-
+        items = run_experiment(
+            args.scenario,
+            worlds,
+            speed_factor=args.speed_factor,
+            pause_between=args.pause_between,
+            visualize=not args.headless,
+        )
     except KeyboardInterrupt:
         print("\nSimulation stopped by user.")
-    finally:
-        renderer.close()
-
-
-def main():
-    args = parse_args()
-
-    # Scenario 3 has its own pipeline and starts its own Swift instance
-    if args.scenario == 3:
-        run_scenario3(args)
         return
 
-    print(f"RUNNING SCENARIO {args.scenario}: DUAL ROBOT (Open-Loop vs Closed-Loop)")
-
-    # Swift tab with two robot markers: orange (open loop) and blue (closed loop)
-    renderer = SwiftRenderer(
-        robot_colors=[ORANGE, BLUE], speed_factor=args.speed_factor
-    )
-
-    # Uncertainties of the scenario (open and closed loop share the same physical imperfections)
-    cfg = SCENARIOS[args.scenario]
-    initial_offset = np.array(cfg.initial_offset)
-
-    try:
-        # Each world carries a seed: it generates the random arena and also seeds the
-        # measurement-noise generator, so every run is reproducible.
-        scenarios = []
-        if args.fixed:
-            q_start, obstacles, objective = get_fixed_scenario()
-            scenarios.append(("fixed", 0, q_start, obstacles, objective))
-        else:
-            for s in range(args.n_seeds):
-                q_start, obstacles, objective = generate_random_scenario(seed=s)
-                scenarios.append((f"seed_{s}", s, q_start, obstacles, objective))
-
-        batch_results = []
-        for label, seed, q_start, obstacles, objective in scenarios:
-            print(f"\n--- Loading {label} ---")
-
-            # 1. Plan path for Open Loop with A* and Line-of-Sight
-            _, waypoints = plan_path(q_start, objective["center"][:2], obstacles)
-            commands_ol = plan_open_loop(q_start, waypoints)
-
-            # 2. Start both robots at the same initial pose (with optional offset for realism)
-            q_start_real = q_start + initial_offset
-            renderer.load_world(obstacles, objective, [q_start_real, q_start_real])
-
-            # 3. Run both robots simultaneously in Swift
-            print("Simulating Open-Loop (orange) and Closed-Loop (blue) in Swift...")
-            results = run_dual_sim(
-                q_start=q_start,
-                commands_ol=commands_ol,
-                obstacles=obstacles,
-                objective=objective,
-                q_start_real=q_start_real,
-                k_v_err_ol=cfg.k_v_err,
-                k_w_err_ol=cfg.k_w_err,
-                k_v_err_cl=cfg.k_v_err,
-                k_w_err_cl=cfg.k_w_err,
-                noise_pos_std=cfg.noise_std,
-                rng=np.random.default_rng(seed),
-                renderer=renderer,
-            )
-
-            res_ol = results["open_loop"]
-            res_cl = results["closed_loop"]
-
-            batch_results.append(
-                {
-                    "label": label,
-                    "q_start": q_start_real,
-                    "obstacles": obstacles,
-                    "objective": objective,
-                    "waypoints": waypoints,
-                    "open_loop": res_ol,
-                    "closed_loop": res_cl,
-                }
-            )
-
-            print("\nRESULTS SUMMARY:")
-            print(
-                f"  Open-Loop (Orange)  -> Reached: {res_ol['reached']} | "
-                f"Collisions: {res_ol['collisions']} | Time: {res_ol['time']:.2f}s | "
-                f"Path: {res_ol['path_length']:.2f}m | Final Dist: {res_ol['final_distance']:.4f}m"
-            )
-            print(
-                f"  Closed-Loop (Blue)  -> Reached: {res_cl['reached']} | "
-                f"Collisions: {res_cl['collisions']} | Time: {res_cl['time']:.2f}s | "
-                f"Path: {res_cl['path_length']:.2f}m | Final Dist: {res_cl['final_distance']:.4f}m"
-            )
-
-            time.sleep(args.pause_between)
-
-        # Batch analysis and plots
-        prefix = f"scenario_{args.scenario}_" + (
-            "fixed" if args.fixed else "random_batch"
-        )
-        plot_trajectories_2d(
-            batch_results, save_path=str(args.out / f"{prefix}_trajectories.png")
-        )
-        plot_metrics_comparison(
-            batch_results, dt=DT, save_path=str(args.out / f"{prefix}_metrics.png")
-        )
-
-    except KeyboardInterrupt:
-        print("\nSimulation stopped by user.")
-    finally:
-        renderer.close()
+    save_figures(items, args.scenario, args.out, fixed=args.fixed)
 
 
 if __name__ == "__main__":

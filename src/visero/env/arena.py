@@ -3,6 +3,8 @@ Arena geometry, obstacle definitions, collision detection and scenario generatio
 Completely independent of the visualization engine.
 """
 
+from dataclasses import dataclass
+
 import numpy as np
 
 from visero.config import ROBOT_RADIUS, ROBOT_SIZE, TARGET_RADIUS
@@ -90,6 +92,17 @@ FIXED_OBSTACLES = [
         "center": (1.3, 1.6, 0.1),
     },
 ]
+
+
+@dataclass
+class World:
+    """One arena to simulate: start pose, obstacles (incl. walls) and target."""
+
+    label: str  # e.g. "fixed" or "seed_3"
+    seed: int  # random-arena seed; also seeds the measurement noise of the run
+    q_start: np.ndarray  # planned start pose (x, y, theta)
+    obstacles: list[dict]
+    objective: dict
 
 
 def dist_point_to_obstacle(point: np.ndarray, obs: dict) -> float:

@@ -9,6 +9,7 @@ from visero.control.closed_loop import compute_apf_control
 from visero.robot import actuate, make_unicycle
 from visero.sim.metrics import CollisionCounter, path_length
 from visero.viz.swift_env import SwiftRenderer
+from visero.sim.results import DualResult, RunResult
 
 
 def run_dual_sim(
@@ -27,7 +28,7 @@ def run_dual_sim(
     max_steps: int = 1500,
     rng: np.random.Generator | None = None,
     renderer: SwiftRenderer | None = None,
-) -> dict:
+) -> DualResult:
     """
     Simulate the Open-Loop (orange) and Closed-Loop (blue) robots simultaneously.
 
@@ -132,25 +133,25 @@ def run_dual_sim(
     final_dist_ol = float(np.linalg.norm(target_xy - robot_ol.q[:2]))
     final_dist_cl = float(np.linalg.norm(target_xy - robot_cl.q[:2]))
 
-    return {
-        "open_loop": {
-            "reached": (final_dist_ol <= REACH_TOLERANCE) and (col_ol.count == 0),
-            "collisions": col_ol.count,
-            "time": len(v_hist_ol) * dt,
-            "path_length": path_length(q_arr_ol),
-            "final_distance": final_dist_ol,
-            "q_hist": q_arr_ol,
-            "v_hist": np.array(v_hist_ol),
-            "w_hist": np.array(w_hist_ol),
-        },
-        "closed_loop": {
-            "reached": (final_dist_cl <= REACH_TOLERANCE) and (col_cl.count == 0),
-            "collisions": col_cl.count,
-            "time": len(v_hist_cl) * dt,
-            "path_length": path_length(q_arr_cl),
-            "final_distance": final_dist_cl,
-            "q_hist": q_arr_cl,
-            "v_hist": np.array(v_hist_cl),
-            "w_hist": np.array(w_hist_cl),
-        },
-    }
+    return DualResult(
+        open_loop=RunResult(
+            reached=(final_dist_ol <= REACH_TOLERANCE) and (col_ol.count == 0),
+            collisions=col_ol.count,
+            time=len(v_hist_ol) * dt,
+            path_length=path_length(q_arr_ol),
+            final_distance=final_dist_ol,
+            q_hist=q_arr_ol,
+            v_hist=np.array(v_hist_ol),
+            w_hist=np.array(w_hist_ol),
+        ),
+        closed_loop=RunResult(
+            reached=(final_dist_cl <= REACH_TOLERANCE) and (col_cl.count == 0),
+            collisions=col_cl.count,
+            time=len(v_hist_cl) * dt,
+            path_length=path_length(q_arr_cl),
+            final_distance=final_dist_cl,
+            q_hist=q_arr_cl,
+            v_hist=np.array(v_hist_cl),
+            w_hist=np.array(w_hist_cl),
+        ),
+    )

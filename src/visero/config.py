@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import Literal
 import numpy as np
 
 # Robot
@@ -38,6 +39,9 @@ class ScenarioConfig:
     """Uncertainties applied to the robot in one simulation scenario."""
 
     name: str
+    kind: Literal["dual", "search"] = (
+        "dual"  # open vs closed loop side by side, or search with the camera
+    )
     k_v_err: float = 1.0  # linear velocity (actuation error)
     k_w_err: float = 1.0  # angular velocity (actuation error)
     initial_offset: tuple[float, float, float] = (
@@ -63,5 +67,5 @@ SCENARIOS: dict[int, ScenarioConfig] = {
         noise_std=0.003,
     ),
     # Search with limited perception: same actuation errors as scenario 2
-    3: ScenarioConfig(name="search", k_v_err=0.95, k_w_err=1.05),
+    3: ScenarioConfig(name="search", kind="search", k_v_err=0.95, k_w_err=1.05),
 }

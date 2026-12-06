@@ -17,6 +17,7 @@ from visero.mapping.exploration_grid import ExplorationGrid
 from visero.perception.camera import VirtualCamera
 from visero.robot import actuate, make_unicycle
 from visero.sim.metrics import CollisionCounter, path_length
+from visero.sim.results import SearchResult
 from visero.utils.geometry import point_to_start, pose_to_start
 from visero.viz.swift_env import SwiftRenderer
 
@@ -32,7 +33,7 @@ def run_search_sim(
     stop_distance: float = STOP_DISTANCE,
     recovery_timeout_s: float = 3.0,
     renderer: SwiftRenderer | None = None,
-) -> dict:
+) -> SearchResult:
     """
     Scenario 3: search with limited perception (virtual camera + exploration memory).
     - Sense: footprint + camera scan written into the memory (start frame); target remembered once seen.
@@ -161,18 +162,18 @@ def run_search_sim(
     q_arr = np.array(q_hist)
     final_dist = float(np.linalg.norm(true_target - robot.q[:2]))
 
-    return {
-        "outcome": outcome,
-        "reached": outcome == "reached" and collisions.count == 0,
-        "target_detected": target_xy is not None,
-        "time_detected": step_detected * dt if step_detected is not None else None,
-        "collisions": collisions.count,
-        "time": len(v_hist) * dt,
-        "path_length": path_length(q_arr),
-        "final_distance": final_dist,
-        "n_bans": len(banned),
-        "q_hist": q_arr,
-        "v_hist": np.array(v_hist),
-        "w_hist": np.array(w_hist),
-        "memory": memory,
-    }
+    return SearchResult(
+        outcome=outcome,
+        reached=outcome == "reached" and collisions.count == 0,
+        target_detected=target_xy is not None,
+        time_detected=step_detected * dt if step_detected is not None else None,
+        collisions=collisions.count,
+        time=len(v_hist) * dt,
+        path_length=path_length(q_arr),
+        final_distance=final_dist,
+        n_bans=len(banned),
+        q_hist=q_arr,
+        v_hist=np.array(v_hist),
+        w_hist=np.array(w_hist),
+        memory=memory,
+    )
