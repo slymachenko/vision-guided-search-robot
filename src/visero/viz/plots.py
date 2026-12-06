@@ -6,6 +6,7 @@ Generates 2D arena reconstructions and comparative metric charts from experiment
 import os
 from collections.abc import Sequence
 import matplotlib.pyplot as plt
+from matplotlib.axes import Axes
 from matplotlib.patches import Circle, Polygon
 import numpy as np
 from matplotlib.colors import ListedColormap
@@ -13,7 +14,7 @@ from matplotlib.transforms import Affine2D
 
 from visero.config import ARENA_BOUNDS, DT, PLOT_MARGIN, STOP_DISTANCE, TARGET_RADIUS
 from visero.sim.results import BatchItem
-from visero.utils.geometry import box_corners
+from visero.geometry import box_corners
 
 # Axis limits of the 2D arena plots
 X_LIM = (ARENA_BOUNDS[0] - PLOT_MARGIN, ARENA_BOUNDS[1] + PLOT_MARGIN)
@@ -21,7 +22,7 @@ Y_LIM = (ARENA_BOUNDS[2] - PLOT_MARGIN, ARENA_BOUNDS[3] + PLOT_MARGIN)
 
 
 def draw_arena_2d(
-    ax, obstacles: list[dict], objective: dict, q_start: np.ndarray | None = None
+    ax: Axes, obstacles: list[dict], objective: dict, q_start: np.ndarray | None = None
 ) -> None:
     """Draw perimeter walls, box obstacles (with yaw), cylinders and target on a 2D axis."""
     for obs in obstacles:

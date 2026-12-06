@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from visero.config import ROBOT_RADIUS, ROBOT_SIZE, TARGET_RADIUS
-from visero.utils.geometry import box_closest_offset
+from visero.geometry import box_closest_offset
 
 DEFAULT_WALLS = [
     {

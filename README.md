@@ -1,6 +1,4 @@
-# sim2real-vision-search
-
-## Our Project Idea
+# Vision Guided Search Robot
 
 [Project Proposal: Vision Guided Search Robot](docs/project_proposal_vision_guided_search_robot.md)
 
@@ -46,21 +44,35 @@ python scripts/run.py -s 3 --fixed --out outputs/figures/run_01
 
 ## Repository Structure
 
-```
+```bash
 ├── pyproject.toml
 ├── README.md
+├── project_proposal_vision_guided_search_robot.md
 ├── scripts
-│   └── run                       # Entry point for simulation running
+│   └── run.py  # CLI: argparse + calls visero.experiments
 └── src
     └── visero
+        ├── config.py  # Shared constants + scenario configs
+        ├── geometry.py  # 2D geometry helpers
+        ├── arena.py  # World, obstacles, collision detection, fixed and random scenarios
+        ├── robot.py  # Unicycle model factory + actuation-error model
+        ├── camera.py  # Virtual camera: ray-cast scan + target detection
+        ├── experiments.py  # Package entry point: make_worlds, run_experiment, save_figures
+        ├── mapping/
+        │   ├── cells.py  # CellState (UNKNOWN / FREE / OCCUPIED) shared by all grids
+        │   ├── occupancy_grid.py # Fixed arena grid with inflated obstacles (planner, camera ground truth)
+        │   └── exploration_grid.py # Memory grid of the search robot
         ├── control/
-        │   ├── planner.py        # A* path planning on 2D occupancy grid + LOS pruning
-        │   ├── open_loop.py      # Open-loop turn-drive-turn planner and actuation model
-        │   └── closed_loop.py    # Closed-loop go-to-point + APF obstacle avoidance controller
-        ├── env/
-        │   ├── arena.py          # Arena geometry, obstacle definitions, collision detection and scenario generation
-        │   └── swift_env.py      # Swift 3D visualization manager
-        └── sim/
-            ├── simulation.py     # Open and closed-loop simulation of the robot in the arena, simultaneously
-            └── analysis.py       # Matplotlib plots and metrics
+        │   ├── planner.py  # A* path planning on the occupancy grid + LOS pruning
+        │   ├── open_loop.py  # Open-loop turn-drive-turn planner
+        │   ├── closed_loop.py  # Closed-loop go-to-point + APF obstacle avoidance controller
+        │   └── exploration.py  # Frontier exploration: safe mask, BFS to frontier, stuck detection
+        ├── sim/  # headless simulation loops
+        │   ├── dual_sim.py  # Open and closed loop side by side
+        │   ├── search_sim.py  # Search with limited perception
+        │   ├── metrics.py  # Collision counter, path length
+        │   └── results.py  # Results related dataclasses
+        └── viz/
+            ├── swift_env.py  # Swift 3D scene + SwiftRenderer used by the simulation loops
+            └── plots.py  # Matplotlib plots and metrics
 ```

@@ -5,13 +5,13 @@ Typed results of the simulation loops and of one experiment run on one world.
 from dataclasses import dataclass
 import numpy as np
 
-from visero.env.arena import World
+from visero.arena import World
 from visero.mapping.exploration_grid import ExplorationGrid
 
 
 @dataclass
 class RunResult:
-    """Outcome and histories of one robot in one simulation run."""
+    """Outcome and histories of one robot in one simulation run"""
 
     reached: bool  # close enough to the target and no collision
     collisions: int  # number of distinct contacts with obstacles / walls
@@ -25,7 +25,7 @@ class RunResult:
 
 @dataclass
 class DualResult:
-    """Scenarios 1-2: open-loop and closed-loop robot in the same world."""
+    """Scenarios 1-2: open-loop and closed-loop robot in the same world"""
 
     open_loop: RunResult
     closed_loop: RunResult
@@ -33,7 +33,7 @@ class DualResult:
 
 @dataclass
 class SearchResult(RunResult):
-    """Scenario 3: search robot with limited perception."""
+    """Scenario 3: search robot with limited perception"""
 
     outcome: str  # "reached", "not_found" or "timeout"
     target_detected: bool
@@ -44,7 +44,7 @@ class SearchResult(RunResult):
 
 @dataclass
 class BatchItem:
-    """One world of an experiment: its definition, the real start pose and the result."""
+    """One world of an experiment: its definition, the real start pose and the result"""
 
     world: World
     q_start: np.ndarray  # real start pose of the robot(s), including any initial offset
@@ -56,4 +56,5 @@ class BatchItem:
 
     @property
     def label(self) -> str:
+        """Label of the world, e.g. 'fixed' or 'seed_3'"""
         return self.world.label

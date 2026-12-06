@@ -13,7 +13,7 @@ def astar_search(
     start_xy: tuple[float, float],
     goal_xy: tuple[float, float],
 ) -> list[tuple[float, float]] | None:
-    """Find shortest path from start_xy to goal_xy using 8-connected A*."""
+    """Find shortest path from start_xy to goal_xy using 8-connected A*"""
     start_c, start_r = grid_map.world_to_grid(start_xy[0], start_xy[1])
     goal_c, goal_r = grid_map.world_to_grid(goal_xy[0], goal_xy[1])
 
@@ -87,7 +87,7 @@ def prune_waypoints(
     path: list[tuple[float, float]],
     grid_map: OccupancyGrid,
 ) -> list[tuple[float, float]]:
-    """Prune dense A* path into sparse corner waypoints using Line-of-Sight."""
+    """Prune dense A* path into sparse corner waypoints using Line-of-Sight"""
     if len(path) <= 2:
         return list(path)
 

@@ -14,14 +14,14 @@ from collections.abc import Sequence
 from pathlib import Path
 import time
 
-
 from visero.config import DT, SCENARIOS, ScenarioConfig
 from visero.control.open_loop import plan_open_loop
 from visero.control.planner import plan_path
-from visero.env.arena import World, generate_random_scenario, get_fixed_scenario
+from visero.arena import World, generate_random_scenario, get_fixed_scenario
 from visero.sim.dual_sim import run_dual_sim
 from visero.sim.results import BatchItem, DualResult, SearchResult
 from visero.sim.search_sim import run_search_sim
+from visero.viz.swift_env import SwiftRenderer
 
 TITLES = {
     "dual": "DUAL ROBOT (Open-Loop vs Closed-Loop)",
@@ -41,7 +41,9 @@ def make_worlds(fixed: bool, n_seeds: int) -> list[World]:
     return worlds
 
 
-def run_world(cfg: ScenarioConfig, world: World, renderer=None) -> BatchItem:
+def run_world(
+    cfg: ScenarioConfig, world: World, renderer: SwiftRenderer | None = None
+) -> BatchItem:
     """
     Run one scenario on one world and return its BatchItem.
     `renderer` is an optional viz.swift_env.SwiftRenderer (one marker for "search",

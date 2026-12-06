@@ -7,7 +7,7 @@ from enum import IntEnum
 
 
 class CellState(IntEnum):
-    """Possible states for each cell in a grid."""
+    """Possible states for each cell in a grid"""
 
     UNKNOWN = 0
     FREE = 1

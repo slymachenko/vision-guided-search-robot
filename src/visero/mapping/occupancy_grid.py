@@ -6,12 +6,12 @@ Used by the A* planner and as the ground truth of the virtual camera.
 import numpy as np
 
 from visero.config import ARENA_BOUNDS, GRID_RES, INFLATION_MARGIN, ROBOT_RADIUS
-from visero.env.arena import dist_point_to_obstacle
+from visero.arena import dist_point_to_obstacle
 from visero.mapping.cells import FREE, OCCUPIED
 
 
 class OccupancyGrid:
-    """Discretizes the 2D continuous arena into an inflated occupancy grid of FREE / OCCUPIED cells."""
+    """Discretizes the 2D continuous arena into an inflated occupancy grid of FREE / OCCUPIED cells"""
 
     def __init__(
         self,
@@ -28,7 +28,7 @@ class OccupancyGrid:
         self.grid = np.full((self.height, self.width), FREE, dtype=np.uint8)
 
     def populate(self, obstacles: list[dict]) -> None:
-        """Mark cells occupied if their distance to any obstacle is <= inflation_radius."""
+        """Mark cells occupied if their distance to any obstacle is <= inflation_radius"""
         x_coords = self.x_min + (np.arange(self.width) + 0.5) * self.res
         y_coords = self.y_min + (np.arange(self.height) + 0.5) * self.res
         xx, yy = np.meshgrid(x_coords, y_coords)
@@ -69,22 +69,25 @@ class OccupancyGrid:
         )
 
     def world_to_grid(self, x: float, y: float) -> tuple[int, int]:
+        """World (x, y) -> (col, row), clipped to the grid"""
         col = int(np.clip((x - self.x_min) / self.res, 0, self.width - 1))
         row = int(np.clip((y - self.y_min) / self.res, 0, self.height - 1))
         return col, row
 
     def grid_to_world(self, col: int, row: int) -> tuple[float, float]:
+        """(col, row) -> world coordinates of the cell centre"""
         x = self.x_min + (col + 0.5) * self.res
         y = self.y_min + (row + 0.5) * self.res
         return float(x), float(y)
 
     def is_free(self, col: int, row: int) -> bool:
+        """True if the cell is inside the grid and FREE"""
         if 0 <= col < self.width and 0 <= row < self.height:
             return bool(self.grid[row, col] == FREE)
         return False
 
     def line_of_sight(self, p1: tuple[float, float], p2: tuple[float, float]) -> bool:
-        """Check if straight-line segment between p1 and p2 is collision-free."""
+        """Check if straight-line segment between p1 and p2 is collision-free"""
         dist = float(np.hypot(p2[0] - p1[0], p2[1] - p1[1]))
         if dist < 1e-4:
             return self.is_free(*self.world_to_grid(p1[0], p1[1]))

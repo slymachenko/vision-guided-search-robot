@@ -14,11 +14,11 @@ from visero.control.exploration import (
     safe_mask,
 )
 from visero.mapping.exploration_grid import ExplorationGrid
-from visero.perception.camera import VirtualCamera
+from visero.camera import VirtualCamera
 from visero.robot import actuate, make_unicycle
 from visero.sim.metrics import CollisionCounter, path_length
 from visero.sim.results import SearchResult
-from visero.utils.geometry import point_to_start, pose_to_start
+from visero.geometry import point_to_start, pose_to_start
 from visero.viz.swift_env import SwiftRenderer
 
 
@@ -44,7 +44,7 @@ def run_search_sim(
     `renderer` (optional) draws the run, e.g. a viz.swift_env.SwiftRenderer with one robot
     marker; without it the simulation runs headless.
     """
-    # --- setup ---
+    # setup
     robot = make_unicycle(q_start, dt)
     q0 = np.array(q_start, dtype=float)  # start pose = origin of the memory
 
@@ -68,7 +68,7 @@ def run_search_sim(
         renderer.begin(dt)
 
     for step in range(max_steps):
-        # --- 1. sense ---
+        # 1. sense
         pose = pose_to_start(robot.q, q0)  # robot pose in the start frame
         memory.mark_free_disk(pose[0], pose[1], ROBOT_RADIUS)
 
@@ -83,7 +83,7 @@ def run_search_sim(
                 target_xy = point_to_start(seen, q0)  # remember it, in the start frame
                 step_detected = step
 
-        # --- 2. decide ---
+        # 2. decide
         obs = nearby_obstacles(memory, pose[:2])
 
         if target_xy is not None:
@@ -138,7 +138,7 @@ def run_search_sim(
                     goal = None
                     stuck.reset()
 
-        # --- 3. act ---
+        # 3. act
         u = actuate([v, w], k_v_err=k_v_err, k_w_err=k_w_err)
         v_hist.append(u[0])
         w_hist.append(u[1])
@@ -148,7 +148,7 @@ def run_search_sim(
         # collision check against the REAL world (metrics only, never used to decide)
         collisions.update(robot.q)
 
-        # --- 4. visualization (optional) ---
+        # 4. visualization (optional)
         if renderer is not None:
             renderer.on_step(
                 step, [robot.q], ["target" if target_xy is not None else "explore"]
@@ -157,7 +157,7 @@ def run_search_sim(
     if renderer is not None:
         renderer.finish([robot.q])
 
-    # --- results ---
+    # results
     true_target = np.array(objective["center"][:2], dtype=float)
     q_arr = np.array(q_hist)
     final_dist = float(np.linalg.norm(true_target - robot.q[:2]))

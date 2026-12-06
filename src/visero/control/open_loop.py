@@ -5,7 +5,7 @@ Open-loop turn-drive-turn planner.
 import numpy as np
 
 from visero.config import DT, STOP_DISTANCE
-from visero.utils.geometry import wrap
+from visero.geometry import wrap
 
 
 def plan_open_loop(

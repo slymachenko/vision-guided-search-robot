@@ -12,7 +12,7 @@ import time
 import logging
 
 from visero.config import ROBOT_SIZE, TARGET_RADIUS
-from visero.env.arena import DEFAULT_WALLS
+from visero.arena import DEFAULT_WALLS
 
 Color = tuple[float, float, float, float]
 
