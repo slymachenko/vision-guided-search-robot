@@ -154,7 +154,7 @@ class StuckDetector:
     def __init__(
         self,
         dt: float,
-        window_s: float = 2.0,
+        window_s: float = 3.0,
         min_move: float = 0.02,
         min_turn: float = np.deg2rad(30.0),
     ):
@@ -175,5 +175,4 @@ class StuckDetector:
 
         old, now = self.history[0], self.history[-1]
         moved = np.hypot(now[0] - old[0], now[1] - old[1])
-        turned = abs(wrap(now[2] - old[2]))  # NET rotation, not the total
-        return moved < self.min_move and turned < self.min_turn
+        return moved < self.min_move
