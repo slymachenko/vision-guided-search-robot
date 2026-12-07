@@ -13,6 +13,8 @@ import logging
 
 from visero.config import ROBOT_SIZE, TARGET_RADIUS
 from visero.arena import DEFAULT_WALLS
+from visero.mapping.cells import FREE, OCCUPIED, UNKNOWN
+from visero.mapping.exploration_grid import ExplorationGrid
 
 Color = tuple[float, float, float, float]
 
@@ -29,6 +31,8 @@ TRAIL_COLORS: dict[str, Color] = {
 }
 CRUMB_EVERY = 6  # leave a breadcrumb every N simulation steps
 CRUMB_RADIUS = 0.007  # [m]
+FOV_COLOR: Color = (0.2, 0.75, 1.0, 1.0)
+GRID_VIS_RES = 0.1  # [m] coarse tile size for exploration grid rendering
 
 
 def init_swift(
@@ -141,7 +145,8 @@ def update_robot_pose(
 
 class SwiftRenderer:
     """
-    Draws robots and their breadcrumb trails in a Swift tab while a simulation runs.
+    Draws robots, their breadcrumb trails, and optionally camera FOV and exploration grid
+    in a Swift tab while a simulation runs.
 
     The simulation loops only call begin() / on_step() / finish(); they never touch Swift
     directly, so they run headless when no renderer is passed. The renderer owns the Swift
@@ -160,6 +165,11 @@ class SwiftRenderer:
         self.markers = [create_robot_marker(self.env, color=c) for c in robot_colors]
         self._render_stride = 1
         self._vis_dt = 0.0
+        self._start_pose: np.ndarray | None = None
+        self._fov_shape: sg.Polyline | None = None
+        self._grid_origin: sm.SE3 | None = None
+        self._grid_tiles: dict[tuple[int, int], tuple[int, sg.Cuboid]] = {}
+        self._grid_colors: dict[int, Color] = {}
 
     def load_world(
         self, obstacles: list[dict], objective: dict, start_poses: Sequence[np.ndarray]
@@ -168,18 +178,110 @@ class SwiftRenderer:
         load_scenario_in_swift(self.state, obstacles, objective)
         for marker, q in zip(self.markers, start_poses):
             update_robot_pose(marker, q)
+        self._start_pose = (
+            np.asarray(start_poses[0], dtype=float) if len(start_poses) > 0 else None
+        )
+        self._fov_shape = None
+        self._grid_origin = None
+        self._grid_tiles.clear()
 
-    def begin(self, dt: float) -> None:
-        """Called by the simulation before its first step, with the simulation time step."""
+    def begin(
+        self,
+        dt: float,
+        *,
+        q_start: np.ndarray | None = None,
+        fov: float | None = None,
+        max_range: float | None = None,
+        n_arc_markers: int = 7,
+        grid_opacity: float = 0.7,
+    ) -> None:
+        """Called by the simulation before its first step, with optional search visuals."""
+        if (fov is None) != (max_range is None):
+            raise ValueError("fov and max_range must both be provided together.")
+
         self._render_stride = max(1, int(round(self.speed_factor / 2.0)))
         self._vis_dt = (dt * self._render_stride) / max(self.speed_factor, 1e-3)
+        self._grid_colors = {
+            FREE: (0.15, 0.75, 0.38, grid_opacity),
+            OCCUPIED: (0.95, 0.28, 0.16, grid_opacity),
+        }
+
+        origin = (
+            np.asarray(q_start, dtype=float)
+            if q_start is not None
+            else self._start_pose
+        )
+        self._grid_origin = (
+            sm.SE3(origin[0], origin[1], 0.0) * sm.SE3.Rz(origin[2])
+            if origin is not None
+            else None
+        )
+
+        if fov is not None and max_range is not None:
+            angles = np.linspace(-fov / 2.0, fov / 2.0, n_arc_markers)
+            xs = np.concatenate(([0.0], max_range * np.cos(angles), [0.0]))
+            ys = np.concatenate(([0.0], max_range * np.sin(angles), [0.0]))
+            pts = np.vstack((xs, ys, np.full_like(xs, CRUMB_RADIUS)))
+            pose = (
+                self._grid_origin
+                if self._grid_origin is not None
+                else sm.SE3(0.0, 0.0, 0.0)
+            )
+            self._fov_shape = sg.Polyline(
+                pts, linewidth=2.0, pose=pose, color=FOV_COLOR
+            )
+            self.state["dynamic_handles"].append(self.env.add(self._fov_shape))
+
+    def _update_search_visuals(
+        self, poses: Sequence[np.ndarray], grid: ExplorationGrid | None
+    ) -> None:
+        if self._fov_shape is not None and len(poses) > 0:
+            x, y, theta = poses[0]
+            self._fov_shape.T = sm.SE3(x, y, 0.0) * sm.SE3.Rz(theta)
+
+        if grid is None or self._grid_origin is None:
+            return
+
+        rows, cols = np.nonzero(grid.grid != UNKNOWN)
+        observed: dict[tuple[int, int], int] = {}
+        for row, col in zip(rows, cols):
+            state = int(grid.grid[row, col])
+            cx, cy = grid.grid_to_world(int(col), int(row))
+            key = (int(np.floor(cx / GRID_VIS_RES)), int(np.floor(cy / GRID_VIS_RES)))
+            if key not in observed or state == OCCUPIED:
+                observed[key] = state
+
+        for (col, row), state in observed.items():
+            existing = self._grid_tiles.get((col, row))
+            if existing is not None:
+                if existing[0] != state:
+                    existing[1].color = self._grid_colors[state]
+                    self._grid_tiles[(col, row)] = (state, existing[1])
+                continue
+
+            tile = sg.Cuboid(
+                scale=[GRID_VIS_RES * 0.96, GRID_VIS_RES * 0.96, 0.002],
+                pose=self._grid_origin
+                * sm.SE3(
+                    (col + 0.5) * GRID_VIS_RES, (row + 0.5) * GRID_VIS_RES, 0.003
+                ),
+                color=self._grid_colors[state],
+            )
+            self.state["dynamic_handles"].append(self.env.add(tile))
+            self._grid_tiles[(col, row)] = (state, tile)
 
     def on_step(
-        self, step: int, poses: Sequence[np.ndarray], trails: Sequence[str | None]
+        self,
+        step: int,
+        poses: Sequence[np.ndarray],
+        trails: Sequence[str | None],
+        *,
+        grid: ExplorationGrid | None = None,
     ) -> None:
         """
         Called after every simulation step with the pose of every robot (same order as
-        robot_colors) and its trail tag (a TRAIL_COLORS key, or None for no breadcrumb).
+        robot_colors), its trail tag (a TRAIL_COLORS key, or None for no breadcrumb),
+        and optionally the current ExplorationGrid.
         """
         if step % CRUMB_EVERY == 0:
             for q, trail in zip(poses, trails):
@@ -194,12 +296,19 @@ class SwiftRenderer:
         if step % self._render_stride == 0:
             for marker, q in zip(self.markers, poses):
                 update_robot_pose(marker, q, ROBOT_SIZE)
+            self._update_search_visuals(poses, grid)
             self.env.step(self._vis_dt)
 
-    def finish(self, poses: Sequence[np.ndarray]) -> None:
-        """Called once after the last simulation step: final refresh of the robot poses."""
+    def finish(
+        self,
+        poses: Sequence[np.ndarray],
+        *,
+        grid: ExplorationGrid | None = None,
+    ) -> None:
+        """Called once after the last simulation step: final refresh of the robot poses and search visuals."""
         for marker, q in zip(self.markers, poses):
             update_robot_pose(marker, q, ROBOT_SIZE)
+        self._update_search_visuals(poses, grid)
         self.env.step(0.0)
 
     def close(self) -> None:
