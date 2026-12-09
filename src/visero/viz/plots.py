@@ -13,8 +13,9 @@ from matplotlib.colors import ListedColormap
 from matplotlib.transforms import Affine2D
 
 from visero.config import ARENA_BOUNDS, DT, PLOT_MARGIN, STOP_DISTANCE, TARGET_RADIUS
-from visero.sim.results import BatchItem
 from visero.geometry import box_corners
+from visero.mapping.cells import UNKNOWN
+from visero.sim.results import BatchItem
 
 # Axis limits of the 2D arena plots
 X_LIM = (ARENA_BOUNDS[0] - PLOT_MARGIN, ARENA_BOUNDS[1] + PLOT_MARGIN)
@@ -179,27 +180,20 @@ def plot_metrics_comparison(
     axs[0, 0].legend(fontsize=8)
     axs[0, 0].grid(True, axis="y", color="0.9")
 
-    # 2. Number of collision events
-    axs[0, 1].bar(x - width / 2, col_ol, width, label="Open-Loop", color="tab:orange")
-    axs[0, 1].bar(x + width / 2, col_cl, width, label="Closed-Loop", color="tab:blue")
-    axs[0, 1].set_title("Collision Events")
-    axs[0, 1].set_ylabel("Count")
+    # 2. Path length traveled
+    ol = axs[0, 1].bar(x - width / 2, len_ol, width, label="Open-Loop", color="tab:orange")
+    cl = axs[0, 1].bar(x + width / 2, len_cl, width, label="Closed-Loop", color="tab:blue")
+    axs[0, 1].bar_label(ol, labels=col_ol, padding=2, fontsize=8)
+    axs[0, 1].bar_label(cl, labels=col_cl, padding=2, fontsize=8)
+    axs[0, 1].margins(y=0.15)
+    axs[0, 1].set_title("Trajectory Length (collisions on top)")
+    axs[0, 1].set_ylabel("Meters [m]")
     axs[0, 1].set_xticks(x)
     axs[0, 1].set_xticklabels(labels)
     axs[0, 1].legend(fontsize=8)
     axs[0, 1].grid(True, axis="y", color="0.9")
 
-    # 3. Path length traveled
-    axs[1, 0].bar(x - width / 2, len_ol, width, label="Open-Loop", color="tab:orange")
-    axs[1, 0].bar(x + width / 2, len_cl, width, label="Closed-Loop", color="tab:blue")
-    axs[1, 0].set_title("Trajectory Length")
-    axs[1, 0].set_ylabel("Meters [m]")
-    axs[1, 0].set_xticks(x)
-    axs[1, 0].set_xticklabels(labels)
-    axs[1, 0].legend(fontsize=8)
-    axs[1, 0].grid(True, axis="y", color="0.9")
-
-    # 4. Control input comparison v(t) and w(t) for trial 0
+    # 3. Control input comparison v(t) and w(t) for trial 0
     if len(batch_results) > 0:
         res0_ol = batch_results[0].result.open_loop
         res0_cl = batch_results[0].result.closed_loop
@@ -207,19 +201,37 @@ def plot_metrics_comparison(
         t_ol = np.arange(len(res0_ol.v_hist)) * dt
         t_cl = np.arange(len(res0_cl.v_hist)) * dt
 
-        axs[1, 1].plot(
+        # 3a. Linear velocity v(t)
+        axs[1, 0].plot(
             t_ol,
             res0_ol.v_hist,
             color="tab:orange",
             linestyle="--",
             label="v OL (turn-drive)",
         )
-        axs[1, 1].plot(
+        axs[1, 0].plot(
             t_cl, res0_cl.v_hist, color="tab:blue", label="v CL (smooth APF)"
         )
-        axs[1, 1].set_title(f"Linear Velocity v(t) - {labels[0]}")
+        axs[1, 0].set_title(f"Linear Velocity v(t) - {labels[0]}")
+        axs[1, 0].set_xlabel("Time [s]")
+        axs[1, 0].set_ylabel("Velocity [m/s]")
+        axs[1, 0].legend(fontsize=8)
+        axs[1, 0].grid(True, color="0.9")
+
+        # 3b. Angular velocity w(t)
+        axs[1, 1].plot(
+            t_ol,
+            res0_ol.w_hist,
+            color="tab:orange",
+            linestyle="--",
+            label="w OL (turn-drive)",
+        )
+        axs[1, 1].plot(
+            t_cl, res0_cl.w_hist, color="tab:blue", label="w CL (smooth APF)"
+        )
+        axs[1, 1].set_title(f"Angular Velocity w(t) - {labels[0]}")
         axs[1, 1].set_xlabel("Time [s]")
-        axs[1, 1].set_ylabel("Velocity [m/s]")
+        axs[1, 1].set_ylabel("Velocity [rad/s]")
         axs[1, 1].legend(fontsize=8)
         axs[1, 1].grid(True, color="0.9")
 
@@ -317,5 +329,95 @@ def plot_scenario3_2d(
 
     fig.tight_layout()
     fig.savefig(save_path, dpi=150)
+    plt.close(fig)
+    print(f"Saved: {save_path}")
+
+
+def plot_scenario3_metrics(
+    batch_results: Sequence[BatchItem],
+    dt: float = DT,
+    save_path: str = "outputs/figures/scenario3_metrics.png",
+) -> None:
+    """Save quantitative metrics and velocity profiles for Scenario 3 (search)."""
+    os.makedirs(os.path.dirname(save_path), exist_ok=True)
+    labels = [item.label for item in batch_results]
+    x = np.arange(len(labels))
+    width = 0.5
+
+    lengths = [item.result.path_length for item in batch_results]
+    cols = [item.result.collisions for item in batch_results]
+    mapped_area = [
+        float(np.sum(item.result.memory.grid != UNKNOWN)) * (item.result.memory.res**2)
+        for item in batch_results
+    ]
+    t_exp = [
+        item.result.time_detected
+        if item.result.time_detected is not None
+        else item.result.time
+        for item in batch_results
+    ]
+    t_app = [item.result.time - te for item, te in zip(batch_results, t_exp)]
+
+    fig, axs = plt.subplot_mosaic(
+        [
+            ["len", "len", "area", "area", "time", "time"],
+            ["v", "v", "v", "w", "w", "w"],
+        ],
+        figsize=(13, 8),
+    )
+
+    # 1. Trajectory length + collisions
+    bars = axs["len"].bar(x, lengths, width, color="tab:blue")
+    axs["len"].bar_label(bars, labels=cols, padding=2, fontsize=8)
+    axs["len"].margins(y=0.15)
+    axs["len"].set_title("Trajectory Length (collisions on top)")
+    axs["len"].set_ylabel("Meters [m]")
+
+    # 2. Total mapped area
+    axs["area"].bar(x, mapped_area, width, color="tab:orange")
+    axs["area"].set_title("Mapped Area")
+    axs["area"].set_ylabel("Area [m²]")
+
+    # 3. Mission time (Exploring + Approaching stacked)
+    axs["time"].bar(x, t_exp, width, label="Exploring", color="tab:green")
+    axs["time"].bar(
+        x, t_app, width, bottom=t_exp, label="Approaching", color="tab:blue"
+    )
+    axs["time"].set_title("Mission Time")
+    axs["time"].set_ylabel("Time [s]")
+    axs["time"].legend(fontsize=8)
+
+    for key in ("len", "area", "time"):
+        axs[key].set_xticks(x)
+        axs[key].set_xticklabels(labels)
+        axs[key].grid(True, axis="y", color="0.9")
+
+    # 4. Velocity profiles v(t) and w(t) for trial 0
+    if len(batch_results) > 0:
+        res0 = batch_results[0].result
+        t = np.arange(len(res0.v_hist)) * dt
+
+        axs["v"].plot(t, res0.v_hist, color="tab:blue", label="v(t)")
+        axs["v"].set_title(f"Linear Velocity v(t) - {labels[0]}")
+        axs["v"].set_ylabel("Velocity [m/s]")
+
+        axs["w"].plot(t, res0.w_hist, color="tab:blue", label="w(t)")
+        axs["w"].set_title(f"Angular Velocity w(t) - {labels[0]}")
+        axs["w"].set_ylabel("Velocity [rad/s]")
+
+        for key in ("v", "w"):
+            if res0.time_detected is not None:
+                axs[key].axvline(
+                    res0.time_detected,
+                    color="tab:red",
+                    linestyle="--",
+                    label=f"Target seen ({res0.time_detected:.1f}s)",
+                )
+            axs[key].set_xlabel("Time [s]")
+            axs[key].legend(fontsize=8)
+            axs[key].grid(True, color="0.9")
+
+    fig.tight_layout()
+    fig.savefig(save_path, dpi=200, bbox_inches="tight")
     plt.close(fig)
     print(f"Saved: {save_path}")
