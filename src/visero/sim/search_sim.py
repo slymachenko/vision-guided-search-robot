@@ -65,7 +65,13 @@ def run_search_sim(
     collisions = CollisionCounter(obstacles, objective)
 
     if renderer is not None:
-        renderer.begin(dt)
+        renderer.begin(
+            dt,
+            q_start=q0,
+            fov=camera.fov,
+            max_range=camera.max_range,
+            n_arc_markers=min(7, camera.n_rays),
+        )
 
     for step in range(max_steps):
         # 1. sense
@@ -151,11 +157,14 @@ def run_search_sim(
         # 4. visualization (optional)
         if renderer is not None:
             renderer.on_step(
-                step, [robot.q], ["target" if target_xy is not None else "explore"]
+                step,
+                [robot.q],
+                ["target" if target_xy is not None else "explore"],
+                grid=memory,
             )
 
     if renderer is not None:
-        renderer.finish([robot.q])
+        renderer.finish([robot.q], grid=memory)
 
     # results
     true_target = np.array(objective["center"][:2], dtype=float)

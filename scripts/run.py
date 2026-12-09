@@ -57,11 +57,17 @@ def parse_args() -> argparse.Namespace:
         help="Run only the fixed arena instead of random arenas",
     )
     parser.add_argument(
+        "--seed",
+        type=int,
+        default=0,
+        help="Starting seed for random arenas (default: 0); ignored with --fixed",
+    )
+    parser.add_argument(
         "-n",
         "--n-seeds",
         type=_positive_int,
         default=5,
-        help="Number of random arenas (seeds 0..N-1); ignored with --fixed",
+        help="Number of random arenas (seeds <seed>..<seed>+N-1); ignored with --fixed",
     )
     parser.add_argument(
         "--speed-factor",
@@ -93,7 +99,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    worlds = make_worlds(fixed=args.fixed, n_seeds=args.n_seeds)
+    worlds = make_worlds(fixed=args.fixed, seed=args.seed, n_seeds=args.n_seeds)
 
     try:
         items = run_experiment(

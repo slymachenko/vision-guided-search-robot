@@ -29,13 +29,13 @@ TITLES = {
 }
 
 
-def make_worlds(fixed: bool, n_seeds: int) -> list[World]:
-    """The fixed arena (seed 0), or random arenas for seeds 0..n_seeds-1."""
+def make_worlds(fixed: bool, seed: int, n_seeds: int) -> list[World]:
+    """The fixed arena (seed 0), or random arenas for seeds <seed>..<seed>+n_seeds-1."""
     if fixed:
         q_start, obstacles, objective = get_fixed_scenario()
         return [World("fixed", 0, q_start, obstacles, objective)]
     worlds = []
-    for s in range(n_seeds):
+    for s in range(seed, seed + n_seeds):
         q_start, obstacles, objective = generate_random_scenario(seed=s)
         worlds.append(World(f"seed_{s}", s, q_start, obstacles, objective))
     return worlds
