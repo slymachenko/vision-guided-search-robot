@@ -162,78 +162,109 @@ def plot_metrics_comparison(
     len_ol = [item.result.open_loop.path_length for item in batch_results]
     len_cl = [item.result.closed_loop.path_length for item in batch_results]
 
-    fig, axs = plt.subplots(2, 2, figsize=(11, 8))
+    fig, axs = plt.subplot_mosaic(
+        [
+            ["dist", "len"],
+            ["v", "v"],
+            ["w", "w"],
+            ["theta", "theta"],
+        ],
+        figsize=(12, 10),
+        gridspec_kw={"height_ratios": [1.3, 1, 1, 1]},
+    )
 
     # 1. Final distance from target center
-    axs[0, 0].bar(x - width / 2, dist_ol, width, label="Open-Loop", color="tab:orange")
-    axs[0, 0].bar(x + width / 2, dist_cl, width, label="Closed-Loop", color="tab:blue")
-    axs[0, 0].axhline(
+    axs["dist"].bar(x - width / 2, dist_ol, width, label="Open-Loop", color="tab:orange")
+    axs["dist"].bar(x + width / 2, dist_cl, width, label="Closed-Loop", color="tab:blue")
+    axs["dist"].axhline(
         STOP_DISTANCE,
         color="red",
         linestyle=":",
         label=f"Stop Target ({STOP_DISTANCE}m)",
     )
-    axs[0, 0].set_title("Final Distance to Target Center")
-    axs[0, 0].set_ylabel("Distance [m]")
-    axs[0, 0].set_xticks(x)
-    axs[0, 0].set_xticklabels(labels)
-    axs[0, 0].legend(fontsize=8)
-    axs[0, 0].grid(True, axis="y", color="0.9")
+    axs["dist"].set_title("Final Distance to Target Center")
+    axs["dist"].set_ylabel("Distance [m]")
+    axs["dist"].set_xticks(x)
+    axs["dist"].set_xticklabels(labels)
+    axs["dist"].legend(fontsize=8)
+    axs["dist"].grid(True, axis="y", color="0.9")
 
     # 2. Path length traveled
-    ol = axs[0, 1].bar(x - width / 2, len_ol, width, label="Open-Loop", color="tab:orange")
-    cl = axs[0, 1].bar(x + width / 2, len_cl, width, label="Closed-Loop", color="tab:blue")
-    axs[0, 1].bar_label(ol, labels=col_ol, padding=2, fontsize=8)
-    axs[0, 1].bar_label(cl, labels=col_cl, padding=2, fontsize=8)
-    axs[0, 1].margins(y=0.15)
-    axs[0, 1].set_title("Trajectory Length (collisions on top)")
-    axs[0, 1].set_ylabel("Meters [m]")
-    axs[0, 1].set_xticks(x)
-    axs[0, 1].set_xticklabels(labels)
-    axs[0, 1].legend(fontsize=8)
-    axs[0, 1].grid(True, axis="y", color="0.9")
+    ol = axs["len"].bar(x - width / 2, len_ol, width, label="Open-Loop", color="tab:orange")
+    cl = axs["len"].bar(x + width / 2, len_cl, width, label="Closed-Loop", color="tab:blue")
+    axs["len"].bar_label(ol, labels=col_ol, padding=2, fontsize=8)
+    axs["len"].bar_label(cl, labels=col_cl, padding=2, fontsize=8)
+    axs["len"].margins(y=0.15)
+    axs["len"].set_title("Trajectory Length (collisions on top)")
+    axs["len"].set_ylabel("Meters [m]")
+    axs["len"].set_xticks(x)
+    axs["len"].set_xticklabels(labels)
+    axs["len"].legend(fontsize=8)
+    axs["len"].grid(True, axis="y", color="0.9")
 
-    # 3. Control input comparison v(t) and w(t) for trial 0
+    # 3. Control inputs v(t), w(t) and orientation theta(t) for trial 0
     if len(batch_results) > 0:
         res0_ol = batch_results[0].result.open_loop
         res0_cl = batch_results[0].result.closed_loop
 
         t_ol = np.arange(len(res0_ol.v_hist)) * dt
         t_cl = np.arange(len(res0_cl.v_hist)) * dt
+        tq_ol = np.arange(len(res0_ol.q_hist)) * dt
+        tq_cl = np.arange(len(res0_cl.q_hist)) * dt
 
         # 3a. Linear velocity v(t)
-        axs[1, 0].plot(
+        axs["v"].plot(
             t_ol,
             res0_ol.v_hist,
             color="tab:orange",
             linestyle="--",
             label="v OL (turn-drive)",
         )
-        axs[1, 0].plot(
+        axs["v"].plot(
             t_cl, res0_cl.v_hist, color="tab:blue", label="v CL (smooth APF)"
         )
-        axs[1, 0].set_title(f"Linear Velocity v(t) - {labels[0]}")
-        axs[1, 0].set_xlabel("Time [s]")
-        axs[1, 0].set_ylabel("Velocity [m/s]")
-        axs[1, 0].legend(fontsize=8)
-        axs[1, 0].grid(True, color="0.9")
+        axs["v"].set_title(f"Linear Velocity v(t) - {labels[0]}")
+        axs["v"].set_ylabel("Velocity [m/s]")
 
         # 3b. Angular velocity w(t)
-        axs[1, 1].plot(
+        axs["w"].plot(
             t_ol,
             res0_ol.w_hist,
             color="tab:orange",
             linestyle="--",
             label="w OL (turn-drive)",
         )
-        axs[1, 1].plot(
+        axs["w"].plot(
             t_cl, res0_cl.w_hist, color="tab:blue", label="w CL (smooth APF)"
         )
-        axs[1, 1].set_title(f"Angular Velocity w(t) - {labels[0]}")
-        axs[1, 1].set_xlabel("Time [s]")
-        axs[1, 1].set_ylabel("Velocity [rad/s]")
-        axs[1, 1].legend(fontsize=8)
-        axs[1, 1].grid(True, color="0.9")
+        axs["w"].set_title(f"Angular Velocity w(t) - {labels[0]}")
+        axs["w"].set_ylabel("Velocity [rad/s]")
+
+        # 3c. Orientation theta(t) wrapped in [-pi, pi]
+        th_ol = np.arctan2(np.sin(res0_ol.q_hist[:, 2]), np.cos(res0_ol.q_hist[:, 2]))
+        th_cl = np.arctan2(np.sin(res0_cl.q_hist[:, 2]), np.cos(res0_cl.q_hist[:, 2]))
+        axs["theta"].plot(
+            tq_ol,
+            th_ol,
+            color="tab:orange",
+            linestyle="--",
+            label="θ OL (turn-drive)",
+        )
+        axs["theta"].plot(
+            tq_cl,
+            th_cl,
+            color="tab:blue",
+            label="θ CL (smooth APF)",
+        )
+        axs["theta"].set_title(f"Orientation θ(t) - {labels[0]}")
+        axs["theta"].set_ylabel("Angle [rad]")
+        axs["theta"].set_yticks([-np.pi, -np.pi / 2, 0, np.pi / 2, np.pi])
+        axs["theta"].set_yticklabels(["-π", "-π/2", "0", "π/2", "π"])
+
+        for key in ("v", "w", "theta"):
+            axs[key].legend(fontsize=8)
+            axs[key].grid(True, color="0.9")
+        axs["theta"].set_xlabel("Time [s]")
 
     plt.tight_layout()
     fig.savefig(save_path, dpi=200, bbox_inches="tight")
@@ -360,10 +391,13 @@ def plot_scenario3_metrics(
 
     fig, axs = plt.subplot_mosaic(
         [
-            ["len", "len", "area", "area", "time", "time"],
-            ["v", "v", "v", "w", "w", "w"],
+            ["len", "area", "time"],
+            ["v", "v", "v"],
+            ["w", "w", "w"],
+            ["theta", "theta", "theta"],
         ],
-        figsize=(13, 8),
+        figsize=(12, 10),
+        gridspec_kw={"height_ratios": [1.3, 1, 1, 1]},
     )
 
     # 1. Trajectory length + collisions
@@ -392,10 +426,11 @@ def plot_scenario3_metrics(
         axs[key].set_xticklabels(labels)
         axs[key].grid(True, axis="y", color="0.9")
 
-    # 4. Velocity profiles v(t) and w(t) for trial 0
+    # 4. Velocity profiles v(t), w(t) and orientation theta(t) for trial 0
     if len(batch_results) > 0:
         res0 = batch_results[0].result
         t = np.arange(len(res0.v_hist)) * dt
+        tq = np.arange(len(res0.q_hist)) * dt
 
         axs["v"].plot(t, res0.v_hist, color="tab:blue", label="v(t)")
         axs["v"].set_title(f"Linear Velocity v(t) - {labels[0]}")
@@ -405,7 +440,14 @@ def plot_scenario3_metrics(
         axs["w"].set_title(f"Angular Velocity w(t) - {labels[0]}")
         axs["w"].set_ylabel("Velocity [rad/s]")
 
-        for key in ("v", "w"):
+        th = np.arctan2(np.sin(res0.q_hist[:, 2]), np.cos(res0.q_hist[:, 2]))
+        axs["theta"].plot(tq, th, color="tab:blue", label="θ(t)")
+        axs["theta"].set_title(f"Orientation θ(t) - {labels[0]}")
+        axs["theta"].set_ylabel("Angle [rad]")
+        axs["theta"].set_yticks([-np.pi, -np.pi / 2, 0, np.pi / 2, np.pi])
+        axs["theta"].set_yticklabels(["-π", "-π/2", "0", "π/2", "π"])
+
+        for key in ("v", "w", "theta"):
             if res0.time_detected is not None:
                 axs[key].axvline(
                     res0.time_detected,
@@ -413,9 +455,9 @@ def plot_scenario3_metrics(
                     linestyle="--",
                     label=f"Target seen ({res0.time_detected:.1f}s)",
                 )
-            axs[key].set_xlabel("Time [s]")
             axs[key].legend(fontsize=8)
             axs[key].grid(True, color="0.9")
+        axs["theta"].set_xlabel("Time [s]")
 
     fig.tight_layout()
     fig.savefig(save_path, dpi=200, bbox_inches="tight")
