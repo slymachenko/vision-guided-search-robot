@@ -38,7 +38,6 @@ class SearchResult(RunResult):
     outcome: str  # "reached", "fail", "not_found" or "timeout"
     target_detected: bool
     time_detected: float | None  # time when the camera first saw the target [s]
-    n_bans: int  # number of frontier goals banned after getting stuck
     memory: ExplorationGrid  # explored map at the end of the run (start frame)
 
 

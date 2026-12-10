@@ -107,7 +107,7 @@ def print_summary(item: BatchItem) -> None:
         print(
             f"  Outcome: {res.outcome} | Reached: {res.reached} | Target seen: {seen} | "
             f"Time: {res.time:.2f}s | Path: {res.path_length:.2f}m | "
-            f"Collisions: {res.collisions} | Bans: {res.n_bans} | "
+            f"Collisions: {res.collisions} | "
             f"Final Dist: {res.final_distance:.4f}m"
         )
         return

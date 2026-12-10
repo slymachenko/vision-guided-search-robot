@@ -1,13 +1,13 @@
 """
-Frontier exploration helpers for the search scenario: safe-cell mask, BFS to the nearest frontier, nearby obstacles for the APF controller and stuck detection.
+Frontier exploration helpers for Scenario 3: safe-cell mask, BFS to the nearest frontier,
+lookahead target along the BFS path and nearby obstacles for the T-APF controller.
 """
 
 from collections import deque
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 import numpy as np
 
 from visero.config import INFLATION_MARGIN, ROBOT_RADIUS
-from visero.geometry import wrap
 from visero.mapping.cells import FREE, OCCUPIED, UNKNOWN
 from visero.mapping.exploration_grid import ExplorationGrid
 
@@ -35,26 +35,69 @@ def safe_mask(
     return free & ~inflated
 
 
+def _reconstruct(
+    parent: dict[tuple[int, int], tuple[int, int] | None], goal: tuple[int, int]
+) -> list[tuple[int, int]]:
+    """Walk back parent pointers from `goal` to the root."""
+    cells = []
+    cell: tuple[int, int] | None = goal
+    while cell is not None:
+        cells.append(cell)
+        cell = parent[cell]
+    cells.reverse()
+    return cells
+
+
+def _escape_to_safe(
+    grid: ExplorationGrid, safe: np.ndarray, start: tuple[int, int]
+) -> list[tuple[int, int]] | None:
+    """Shortest path through FREE cells from an unsafe start cell to the nearest safe cell."""
+    queue = deque([start])
+    parent: dict[tuple[int, int], tuple[int, int] | None] = {start: None}
+
+    while queue:
+        c, r = queue.popleft()
+        if grid.in_bounds(c, r) and safe[r, c]:
+            return _reconstruct(parent, (c, r))
+        for dc, dr in BFS_MOVES:
+            nc, nr = c + dc, r + dr
+            if not grid.in_bounds(nc, nr) or (nc, nr) in parent:
+                continue
+            if grid.grid[nr, nc] != FREE:
+                continue
+            parent[(nc, nr)] = (c, r)
+            queue.append((nc, nr))
+
+    return None
+
+
 def bfs_to_frontier(
     grid: ExplorationGrid,
     safe: np.ndarray,
     start_xy: Sequence[float],
-    banned: Iterable[Sequence[float]] = (),
 ) -> list[tuple[float, float]] | None:
     """
-    Shortest 8-connected path over safe cells from `start_xy` to the nearest frontier cell that is not banned. Diagonal moves may not cut
-    obstacle corners. Returns the path as world points (start first), or None if no frontier is reachable.
+    Shortest 8-connected path over safe cells from `start_xy` to the nearest frontier cell.
+    Diagonal moves may not cut obstacle corners. If the robot starts inside the inflation
+    margin, prepends the shortest FREE-cell step back into the safe region.
+    Returns the path as world points (start first), or None if no frontier is reachable.
     """
     frontier_cells = {grid.world_to_grid(x, y) for x, y in grid.get_frontiers()}
-    banned_cells = {grid.world_to_grid(x, y) for x, y in banned}
-    frontier_cells -= banned_cells
+    if not frontier_cells:
+        return None
 
     start = grid.world_to_grid(*start_xy)
+    prefix: list[tuple[int, int]] = []
+    if not (grid.in_bounds(*start) and safe[start[1], start[0]]):
+        escape = _escape_to_safe(grid, safe, start)
+        if escape is None:
+            return None
+        prefix = escape[:-1]
+        start = escape[-1]
 
     queue = deque([start])
-    parent = {start: None}
+    parent: dict[tuple[int, int], tuple[int, int] | None] = {start: None}
 
-    # Breadth-first search
     found = None
     while queue:
         c, r = queue.popleft()
@@ -63,29 +106,58 @@ def bfs_to_frontier(
             break
         for dc, dr in BFS_MOVES:
             nc, nr = c + dc, r + dr
-            if not (0 <= nc < grid.width and 0 <= nr < grid.height):
-                continue  # out of bound
+            if not grid.in_bounds(nc, nr):
+                continue
             if (nc, nr) in parent or not safe[nr, nc]:
-                continue  # already tried or unsafe
+                continue
             if dc != 0 and dr != 0 and not (safe[r, nc] and safe[nr, c]):
-                continue  # dangerous diagonal(obstacle cut)
+                continue  # prevent cutting obstacle corners
             parent[(nc, nr)] = (c, r)
             queue.append((nc, nr))
 
-    # Nothing reachable
     if found is None:
         return None
 
-    # Walk back from the goal to the start
-    cells = []
-    cell = found
-    while cell is not None:
-        cells.append(cell)
-        cell = parent[cell]
-    cells.reverse()
+    cells = prefix + _reconstruct(parent, found)
+    return [(float(start_xy[0]), float(start_xy[1]))] + [
+        grid.grid_to_world(c, r) for c, r in cells[1:]
+    ]
 
-    # Path in metres
-    return [tuple(start_xy)] + [grid.grid_to_world(c, r) for c, r in cells[1:]]
+
+def _nearest_index(path: Sequence[tuple[float, float]], pos: Sequence[float]) -> int:
+    """Index of the point on `path` closest to `pos`."""
+    pts = np.asarray(path, dtype=float)
+    d = pts - np.asarray(pos[:2], dtype=float)
+    return int(np.argmin(np.hypot(d[:, 0], d[:, 1])))
+
+
+def lookahead_point(
+    path: Sequence[tuple[float, float]],
+    pos: Sequence[float],
+    lookahead: float = 0.25,
+) -> tuple[float, float]:
+    """Point along `path` at least `lookahead` metres ahead of the robot, or the path end."""
+    px, py = float(pos[0]), float(pos[1])
+    i_start = _nearest_index(path, (px, py))
+    for pt in path[i_start:]:
+        if np.hypot(pt[0] - px, pt[1] - py) >= lookahead:
+            return pt
+    return path[-1]
+
+
+def path_is_safe(
+    grid: ExplorationGrid,
+    safe: np.ndarray,
+    path: Sequence[tuple[float, float]],
+    pos: Sequence[float],
+) -> bool:
+    """True if every remaining point on `path` ahead of the robot is still in `safe`."""
+    i_start = _nearest_index(path, pos)
+    for x, y in path[i_start + 1 :]:
+        c, r = grid.world_to_grid(x, y)
+        if not grid.in_bounds(c, r) or not safe[r, c]:
+            return False
+    return True
 
 
 def nearby_obstacles(
@@ -146,33 +218,3 @@ def objective_done(
             return False
 
     return True
-
-
-class StuckDetector:
-    """Says when the robot made no progress (moved or turned) over the last `window_s` seconds"""
-
-    def __init__(
-        self,
-        dt: float,
-        window_s: float = 3.0,
-        min_move: float = 0.02,
-        min_turn: float = np.deg2rad(30.0),
-    ):
-        self.window_steps = round(window_s / dt)
-        self.min_move = min_move
-        self.min_turn = min_turn
-        self.reset()
-
-    def reset(self) -> None:
-        """Forget the history (call it when the objective changes)"""
-        self.history = deque(maxlen=self.window_steps + 1)
-
-    def update(self, pose: Sequence[float]) -> bool:
-        """Add the current pose; return True if the robot is stuck"""
-        self.history.append(np.array(pose[:3], dtype=float))
-        if len(self.history) < self.history.maxlen:
-            return False  # not enough history yet
-
-        old, now = self.history[0], self.history[-1]
-        moved = np.hypot(now[0] - old[0], now[1] - old[1])
-        return moved < self.min_move
