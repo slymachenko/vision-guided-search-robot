@@ -58,7 +58,7 @@ def run_search_sim(
     banned = []  # banned objectives (start frame, metres)
     retried = False  # already cleared the bans once?
     recovery_steps = 0  # consecutive steps spent in recovery
-    outcome = "max_steps"  # "reached" / "not_found" / "max_steps"
+    outcome = "max_steps"  # "reached" / "fail" / "not_found" / "max_steps"
 
     q_hist = [robot.q.copy()]
     v_hist, w_hist = [], []
@@ -171,9 +171,12 @@ def run_search_sim(
     q_arr = np.array(q_hist)
     final_dist = float(np.linalg.norm(true_target - robot.q[:2]))
 
+    if collisions.count > 0:
+        outcome = "fail"
+
     return SearchResult(
         outcome=outcome,
-        reached=outcome == "reached" and collisions.count == 0,
+        reached=outcome == "reached",
         target_detected=target_xy is not None,
         time_detected=step_detected * dt if step_detected is not None else None,
         collisions=collisions.count,

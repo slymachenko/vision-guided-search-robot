@@ -35,7 +35,7 @@ class DualResult:
 class SearchResult(RunResult):
     """Scenario 3: search robot with limited perception"""
 
-    outcome: str  # "reached", "not_found" or "timeout"
+    outcome: str  # "reached", "fail", "not_found" or "timeout"
     target_detected: bool
     time_detected: float | None  # time when the camera first saw the target [s]
     n_bans: int  # number of frontier goals banned after getting stuck
