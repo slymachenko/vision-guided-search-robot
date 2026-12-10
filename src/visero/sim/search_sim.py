@@ -31,18 +31,15 @@ def run_search_sim(
     k_v_err: float = 1.0,
     k_w_err: float = 1.0,
     stop_distance: float = STOP_DISTANCE,
-    recovery_timeout_s: float = 3.0,
     renderer: SwiftRenderer | None = None,
 ) -> SearchResult:
     """
     Scenario 3: search with limited perception (virtual camera + exploration memory).
     - Sense: footprint + camera scan written into the memory (start frame); target remembered once seen.
-    - Decide: target phase (APF to target), recovery (repulsion only), or exploration
-      (nearest reachable frontier by BFS, APF to it, stuck detection + ban).
+    - Decide: target phase (APF to target) or exploration (nearest reachable frontier by BFS, APF to it, stuck detection + ban).
     - Act: actuate() with actuator errors, unicycle step, collision count against the real world.
 
-    `renderer` (optional) draws the run, e.g. a viz.swift_env.SwiftRenderer with one robot
-    marker; without it the simulation runs headless.
+    `renderer` (optional) draws the run, e.g. a viz.swift_env.SwiftRenderer with one robot marker; without it the simulation runs headless.
     """
     # setup
     robot = make_unicycle(q_start, dt)
@@ -101,48 +98,29 @@ def run_search_sim(
 
         else:
             safe = safe_mask(memory)
-            c, r = memory.world_to_grid(pose[0], pose[1])
 
-            if not safe[r, c] and recovery_steps * dt < recovery_timeout_s:
-                # RECOVERY: repulsion only -> aim at a point away from the nearby obstacles
-                recovery_steps += 1
-                push = np.zeros(2)
-                for o in obs:
-                    away = pose[:2] - np.array(o["center"][:2])
-                    push += away / max(np.hypot(*away), 1e-6)
-                if np.hypot(*push) < 1e-9:
-                    v, w = 0.0, 0.0
-                else:
-                    escape_xy = pose[:2] + 0.3 * push / np.hypot(*push)
-                    v, w, _ = compute_apf_control(pose, escape_xy, obs, stop_dist=0.0)
+            if goal is not None and objective_done(memory, safe, goal):
+                goal = None
+                stuck.reset()
 
-            else:
-                # EXPLORATION
-                if safe[r, c]:
-                    recovery_steps = 0
-
-                if goal is not None and objective_done(memory, safe, goal):
-                    goal = None
-                    stuck.reset()
-
-                if goal is None:
+            if goal is None:
+                path = bfs_to_frontier(memory, safe, pose[:2], banned)
+                if path is None and not retried:
+                    banned = []  # last attempt: forget the bans
+                    retried = True
                     path = bfs_to_frontier(memory, safe, pose[:2], banned)
-                    if path is None and not retried:
-                        banned = []  # last attempt: forget the bans
-                        retried = True
-                        path = bfs_to_frontier(memory, safe, pose[:2], banned)
-                    if path is None:
-                        outcome = "not_found"
-                        break
-                    goal = path[-1]
-                    retried = False
+                if path is None:
+                    outcome = "not_found"
+                    break
+                goal = path[-1]
+                retried = False
 
-                v, w, _ = compute_apf_control(pose, np.array(goal), obs, stop_dist=0.0)
+            v, w, _ = compute_apf_control(pose, np.array(goal), obs, stop_dist=0.0)
 
-                if stuck.update(pose):
-                    banned.append(goal)
-                    goal = None
-                    stuck.reset()
+            if stuck.update(pose):
+                banned.append(goal)
+                goal = None
+                stuck.reset()
 
         # 3. act
         u = actuate([v, w], k_v_err=k_v_err, k_w_err=k_w_err)
