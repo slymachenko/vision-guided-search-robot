@@ -172,14 +172,16 @@ def save_figures(
     from visero.viz.plots import (
         plot_metrics_comparison,
         plot_scenario3_2d,
+        plot_scenario3_metrics,
         plot_trajectories_2d,
     )
 
     out_dir = Path(out_dir)
     prefix = f"scenario_{scenario}_" + ("fixed" if fixed else "random_batch")
     if SCENARIOS[scenario].kind == "search":
-        paths = [out_dir / f"{prefix}_maps.png"]
+        paths = [out_dir / f"{prefix}_maps.png", out_dir / f"{prefix}_metrics.png"]
         plot_scenario3_2d(items, save_path=str(paths[0]))
+        plot_scenario3_metrics(items, dt=items[0].dt, save_path=str(paths[1]))
         return paths
 
     paths = [out_dir / f"{prefix}_trajectories.png", out_dir / f"{prefix}_metrics.png"]
