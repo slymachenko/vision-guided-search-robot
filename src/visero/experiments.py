@@ -162,6 +162,60 @@ def run_experiment(
     finally:
         if renderer is not None:
             renderer.close()
+
+    dual_results = [
+        item.result for item in items if isinstance(item.result, DualResult)
+    ]
+    if dual_results:
+        print(f"\nBATCH SUMMARY ({len(dual_results)} runs):")
+        for name, runs in (
+            ("Open-Loop", [result.open_loop for result in dual_results]),
+            ("Closed-Loop", [result.closed_loop for result in dual_results]),
+        ):
+            successes = sum(run.reached for run in runs)
+            collision_free = sum(run.collisions == 0 for run in runs)
+            total = len(runs)
+            avg_time = sum(run.time for run in runs) / total
+            avg_path_length = sum(run.path_length for run in runs) / total
+            print(
+                f"  {name}: Success {successes}/{total} "
+                f"({100 * successes / total:.1f}%) | "
+                f"Collision-free {collision_free}/{total} "
+                f"({100 * collision_free / total:.1f}%) | "
+                f"Avg time {avg_time:.2f}s | "
+                f"Avg path length {avg_path_length:.2f}m"
+            )
+
+    search_results = [
+        item.result for item in items if isinstance(item.result, SearchResult)
+    ]
+    if search_results:
+        total = len(search_results)
+        successes = sum(result.reached for result in search_results)
+        detected = [
+            result.time_detected
+            for result in search_results
+            if result.time_detected is not None
+        ]
+        mean_detection = sum(detected) / len(detected) if detected else None
+        mean_time = sum(result.time for result in search_results) / total
+        mean_path_length = sum(result.path_length for result in search_results) / total
+        total_collisions = sum(result.collisions for result in search_results)
+
+        detection_text = (
+            f"{mean_detection:.2f}s ({len(detected)}/{total} detected)"
+            if mean_detection is not None
+            else f"n/a (0/{total} detected)"
+        )
+        print(f"\nSEARCH BATCH SUMMARY ({total} runs):")
+        print(
+            f"  Success: {successes}/{total} ({100 * successes / total:.1f}%) | "
+            f"Total collisions: {total_collisions} | "
+            f"Mean time before detection: {detection_text} | "
+            f"Mean total time: {mean_time:.2f}s | "
+            f"Mean path length: {mean_path_length:.2f}m"
+        )
+
     return items
 
 
