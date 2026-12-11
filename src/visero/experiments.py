@@ -186,6 +186,36 @@ def run_experiment(
                 f"Avg path length {avg_path_length:.2f}m"
             )
 
+    search_results = [
+        item.result for item in items if isinstance(item.result, SearchResult)
+    ]
+    if search_results:
+        total = len(search_results)
+        successes = sum(result.reached for result in search_results)
+        detected = [
+            result.time_detected
+            for result in search_results
+            if result.time_detected is not None
+        ]
+        mean_detection = sum(detected) / len(detected) if detected else None
+        mean_time = sum(result.time for result in search_results) / total
+        mean_path_length = sum(result.path_length for result in search_results) / total
+        total_collisions = sum(result.collisions for result in search_results)
+
+        detection_text = (
+            f"{mean_detection:.2f}s ({len(detected)}/{total} detected)"
+            if mean_detection is not None
+            else f"n/a (0/{total} detected)"
+        )
+        print(f"\nSEARCH BATCH SUMMARY ({total} runs):")
+        print(
+            f"  Success: {successes}/{total} ({100 * successes / total:.1f}%) | "
+            f"Total collisions: {total_collisions} | "
+            f"Mean time before detection: {detection_text} | "
+            f"Mean total time: {mean_time:.2f}s | "
+            f"Mean path length: {mean_path_length:.2f}m"
+        )
+
     return items
 
 
