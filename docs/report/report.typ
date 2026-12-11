@@ -28,11 +28,26 @@ The arena is rasterised into a 2.5 cm occupancy grid whose obstacles are inflate
 
 == Closed Loop: Potential Fields
 
-The feedback robot recomputes its command at every step with an artificial potential field. An attractive force $bold(F)_a$ points to the target, and every obstacle closer than $d_0 = 5$ cm adds a repulsive force:
+At every step, the target pulls the feedback robot and nearby obstacles push it away. With $d_g$ the distance to the target and $hat(bold(u))_g$ the unit vector towards it, the attractive force is
 
-$ bold(F) = bold(F)_a + sum_(d_i < d_0) m(d_i) (hat(bold(n))_i + alpha hat(bold(t))_i), $
+$ bold(F)_"att" = k_"att" min(1, d_g) hat(bold(u))_g $
 
-where $d_i$ is the clearance, $m(d_i)$ a saturated magnitude that grows as $d_i$ shrinks, and $hat(bold(n))_i$ the outward normal. The tangential term $alpha hat(bold(t))_i$ ($alpha = 0.7$), oriented towards the target, makes the robot slide around obstacles instead of stalling in front of them. The robot turns in proportion to the heading error $e$ between $theta$ and the direction of $bold(F)$, and drives with $v prop max(0, cos e)$, so it slows down when misaligned. It uses the true obstacle shapes but not the A\* path.
+Obstacle $i$ acts only if its clearance $d_i$ (distance from the robot center to its surface, minus the robot radius) is below the influence distance $d_0$. The repulsive magnitude follows from the potential $1/2 k_"rep" (1\/d_i - 1\/d_0)^2$ and is capped:
+
+$ m_i = min(k_"rep" / d_i^2 (1 / d_i - 1 / d_0), 3 k_"att") $
+
+It acts along the outward normal $hat(bold(n))_i$ and along the tangent $hat(bold(t))_i$ that points towards the target side:
+
+$ bold(F) = bold(F)_"att" + sum_(d_i < d_0) m_i (hat(bold(n))_i + alpha hat(bold(t))_i) $
+
+The tangential part makes the robot slide around an obstacle instead of getting stuck. The direction $theta_d$ gives the heading error $e = op("wrap")(theta_d - theta)$, from which the unicycle commands are
+
+$
+  omega & = "clip"(k_h e, omega_"max"), \
+      v & = v_"max" min(1, norm(bold(F))) max(0, cos e),
+$
+
+where sat limits the magnitude. The robot thus turns in place when facing away from $bold(F)$. We use $k_"att" = 1$, $k_"rep" = 0.003$, $d_0 = 5$ cm, $alpha = 0.7$, $k_h = 3$, $v_"max" = 0.3$ m/s and $omega_"max" = 1.8$ rad/s. With these gains $m_i$ reaches its cap at $d_i approx 4.5$ cm, so repulsion switches on sharply.
 
 == Results
 
